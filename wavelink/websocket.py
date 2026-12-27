@@ -168,8 +168,10 @@ class Websocket:
             message: aiohttp.WSMessage = await self.socket.receive()
 
             if message.type in (  # pyright: ignore[reportUnknownMemberType]
+                aiohttp.WSMsgType.CLOSE,
                 aiohttp.WSMsgType.CLOSED,
                 aiohttp.WSMsgType.CLOSING,
+                aiohttp.WSMsgType.ERROR,
             ):
                 asyncio.create_task(self.connect())
                 break
