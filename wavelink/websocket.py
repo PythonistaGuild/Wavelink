@@ -59,6 +59,7 @@ class Websocket:
 
         self.socket: aiohttp.ClientWebSocketResponse | None = None
         self.keep_alive_task: asyncio.Task[None] | None = None
+        self.reconnect_task: asyncio.Task[None] | None = None
 
     @property
     def headers(self) -> dict[str, str]:
@@ -168,10 +169,12 @@ class Websocket:
             message: aiohttp.WSMessage = await self.socket.receive()
 
             if message.type in (  # pyright: ignore[reportUnknownMemberType]
+                aiohttp.WSMsgType.CLOSE,
                 aiohttp.WSMsgType.CLOSED,
                 aiohttp.WSMsgType.CLOSING,
+                aiohttp.WSMsgType.ERROR,
             ):
-                asyncio.create_task(self.connect())
+                self.reconnect_task = asyncio.create_task(self.connect())
                 break
 
             if message.data is None:  # pyright: ignore[reportUnknownMemberType]
@@ -298,6 +301,9 @@ class Websocket:
                 self.keep_alive_task.cancel()
             except Exception:
                 pass
+
+        if self.reconnect_task and self.reconnect_task is not asyncio.current_task():
+            self.reconnect_task.cancel()
 
         if self.socket:
             try:
