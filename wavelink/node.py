@@ -268,7 +268,7 @@ class Node:
         self._reconnect_task = asyncio.current_task()
         LOGGER.warning("Attempting reconnect logic on %r.", self)
 
-        backoff = Backoff(maximum_time=20)
+        backoff = Backoff(maximum_time=10, maximum_tries=None)
         headers = self.ws_headers(session_id=self._session_id if (self._should_resume and resume) else None)
 
         if self._socket:

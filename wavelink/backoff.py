@@ -25,11 +25,6 @@ DEALINGS IN THE SOFTWARE.
 from __future__ import annotations
 
 import random
-from typing import TYPE_CHECKING
-
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
 
 
 class Backoff:
@@ -50,27 +45,16 @@ class Backoff:
         self._maximum_time: float = maximum_time
         self._maximum_tries: int | None = maximum_tries
         self._retries: int = 1
-
-        rand = random.Random()
-        rand.seed()
-
-        self._rand: Callable[[float, float], float] = rand.uniform
-
         self._last_wait: float = 0
 
     def calculate(self) -> float:
-        exponent = min((self._retries**2), self._maximum_time)
-        wait = self._rand(0, (self._base * 2) * exponent)
+        wait = random.uniform(0, min(self._base * 2**self._retries, self._maximum_time))
 
         if wait <= self._last_wait:
             wait = self._last_wait * 2
 
+        wait = min(wait, self._maximum_time)
         self._last_wait = wait
-
-        if wait > self._maximum_time:
-            wait = self._maximum_time
-            self._retries = 0
-            self._last_wait = 0
 
         if self._maximum_tries and self._retries >= self._maximum_tries:
             self._retries = 0
