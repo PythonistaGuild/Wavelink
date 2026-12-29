@@ -122,7 +122,7 @@ class TrackExceptionT(TypedDict):
     message: str | None
     severity: TrackExceptionSeverityT
     cause: str
-    causeStackTrace: str
+    causeStackTrace: NotRequired[str]
 
 
 class TrackExceptionEventT(EventMsgT):

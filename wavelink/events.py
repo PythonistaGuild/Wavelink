@@ -60,6 +60,7 @@ type EventT = (
     | WebsocketClosedPayload
     | PlayerUpdatePayload
     | NodeStatsPayload
+    | NodeReadyPayload
 )
 
 
@@ -95,6 +96,7 @@ class _BaseTrackPayload(_BasePayload):
 
 class TrackStartPayload(_BaseTrackPayload):
     _event_name = "track_start"
+    __slots__ = ()
 
 
 class TrackEndPayload(_BaseTrackPayload):

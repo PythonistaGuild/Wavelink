@@ -76,8 +76,8 @@ class InvalidTrackError(PlayerError): ...
 
 class TrackException(WavelinkException):
     def __init__(self, msg: str = "", /, *, data: TrackExceptionT) -> None:
-        super().__init__(msg)
+        super().__init__(msg or data["message"] or data["cause"])
         self.message = data["message"]
         self.severity = data["severity"]
         self.cause = data["cause"]
-        self.trace = data["causeStackTrace"]
+        self.trace = data.get("causeStackTrace")

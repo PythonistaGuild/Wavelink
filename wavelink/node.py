@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import secrets
 from functools import cached_property
 from types import MappingProxyType
@@ -212,12 +213,11 @@ class Node:
             self._owns_http = True
 
         version = await self.fetch_version()
-        splat = version.split(".")
-        major = splat[0]
+        match = re.match(r"4\.(\d+)", version)
 
-        if major != "4":
+        if not match or int(match[1]) < 2:
             LOGGER.warning(
-                "Potentially unsupported version of Lavalink found. Wavelink supports Lavalink >= 4.0.0. Found: %s",
+                "Potentially unsupported version of Lavalink found. Wavelink supports Lavalink 4 (>= 4.2.0). Found: %s",
                 version,
             )
 
