@@ -28,7 +28,7 @@ sys.path.append(os.path.abspath("extensions"))
 
 on_rtd = os.environ.get("READTHEDOCS") == "True"
 project = "Wavelink"
-copyright = "© 2026, EvieePy, Chillymosh, PythonistaGuild"
+copyright = "2026, EvieePy, Chillymosh, PythonistaGuild"
 author = "EvieePy, Chillymosh, PythonistaGuild"
 
 # The full version, including alpha/beta/rc tags
@@ -66,7 +66,8 @@ exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
 # The theme to use for HTML and HTML Help pages.  See the documentation for
 # a list of builtin themes.
 #
-html_theme = "shibuya"
+html_theme = "twitchio_theme"
+html_logo = "_static/logo-dark.png"
 
 # Add any paths that contain custom static files (such as style sheets) here,
 # relative to this directory. They are copied after the builtin static files,
@@ -74,10 +75,7 @@ html_theme = "shibuya"
 # These folders are copied to the documentation's HTML output
 html_static_path = ["_static"]
 html_theme_options = {
-    "light_logo": "_static/logo-light.png",
-    "dark_logo": "_static/logo-dark.png",
     "github_url": "https://github.com/PythonistaGuild/Wavelink",
-    "accent_color": "cyan",
 }
 
 # These paths are either relative to html_static_path
@@ -114,10 +112,6 @@ extlinks = {
     "wlissue": ("https://github.com/PythonistaGuild/Wavelink/issues/%s", "GH-%s"),
     "ddocs": ("https://discord.com/developers/docs/%s", None),
 }
-
-
-pygments_style = "sphinx"
-pygments_dark_style = "monokai"
 
 
 html_experimental_html5_writer = True

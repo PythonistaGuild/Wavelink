@@ -1,10 +1,8 @@
-:layout: landing
-
 .. raw:: html
 
-   <div class="sy-head-brand">
-      <img class="dark-logo big-logo" src="_static/logo-dark.png" alt="Wavelink" loading="lazy">
-      <img class="light-logo big-logo" src="_static/logo-light.png" alt="Wavelink" loading="lazy">
+   <div>
+      <img class="dark-only big-logo" src="_static/logo-dark.png" alt="Wavelink" loading="lazy">
+      <img class="light-only big-logo" src="_static/logo-light.png" alt="Wavelink" loading="lazy">
    </div>
 
 
@@ -37,7 +35,7 @@ Wavelink is a powerful Lavalink and Nodelink wrapper for Python discord librarie
          <li class="toctree-l1"><span>Lavalink v4+ and Nodelink support; including plugins.</span></li>
          <li class="toctree-l1"><span>All popular discord libraries supported.</span></li>
          <li class="toctree-l1"><span>Advanced AutoPlay and track recommendations for continuous play.</span></li>
-         <li class="toctree-l1"><span>Fully annotated and complies with Pyright strict typing.</span></li>
+         <li class="toctree-l1"><span>Fully annotated and type checked with ty.</span></li>
       </ul>
    </div>
 

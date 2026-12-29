@@ -26,14 +26,15 @@ classifiers = [
         "Programming Language :: Python :: 3.12",
         "Programming Language :: Python :: 3.13",
         "Programming Language :: Python :: 3.14",
+        "Programming Language :: Python :: 3.15",
         "Topic :: Internet",
         "Topic :: Software Development :: Libraries",
         "Topic :: Software Development :: Libraries :: Python Modules",
         "Topic :: Utilities",
 ]
 dependencies = [
-    "mikeshardmind-async-utils>=2026.5.3",
-    "picows>=1.17.0",
+    "mikeshardmind-async-utils>=2026.9.20",
+    "picows>=2",
 ]
 
 [project.urls]
@@ -95,22 +96,46 @@ indent-style = "space"
 skip-magic-trailing-comma = false
 line-ending = "auto"
 
-[tool.pyright]
+[tool.ty.environment]
+python-version = "3.12"
+
+[tool.ty.src]
 exclude = [
     ".venv",
     "venv",
     "docs",
-    "examples", 
-    "wavelink/__main__.py", 
-    "**/node_modules", 
-    "**/__pycache__", 
+    "examples",
+    "wavelink/__main__.py",
+    "**/node_modules",
+    "**/__pycache__",
     "**/.*",
 ]
-useLibraryCodeForTypes = true
-typeCheckingMode = "strict"
-reportImportCycles = false
-reportPrivateUsage = false
-pythonVersion = "3.12"
+
+[tool.ty.rules]
+all = "error"
+missing-type-argument = "error"
+possibly-unresolved-reference = "error"
+possibly-missing-attribute = "error"
+possibly-missing-import = "error"
+dynamic-function-decorator-return = "error"
+invalid-implicit-return-in-function-with-stub-body = "ignore"
+unsound-assignment = "ignore"
+unsound-return = "ignore"
+unsupported-base = "ignore"
+unused-type-ignore-comment = "ignore"
+missing-override-decorator = "ignore"
+redundant-condition-strict = "ignore"
+truthiness-test-of-none-union = "ignore"
+
+[[tool.ty.overrides]]
+include = ["wavelink/node.py", "wavelink/types_/rest.py"]
+rules = { invalid-type-form = "ignore" }
+
+[tool.ty.terminal]
+error-on-warning = true
+
+[tool.uv.dependency-groups]
+docs = { requires-python = ">=3.13" }  # twitchio-theme needs 3.13+...
 
 [dependency-groups]
 dev = [
@@ -121,6 +146,7 @@ dev = [
 
 lint = [
     "ruff>=0.15.14",
+    "ty>=1.0.0",
 ]
 
 compat = [
@@ -138,13 +164,9 @@ docs-dev = [
 ]
 
 docs = [
-    "shibuya>=2026.5.19",
+    "twitchio-theme>=0.2.0",
     "sphinx",
     "docutils",
-    "sphinxcontrib-napoleon",
-    "sphinxcontrib-asyncio",
-    "sphinxcontrib-websupport",
-    "Pygments",
     "discord.py>=2.0.1",
     "sphinxcontrib_trio",
 ]

@@ -364,7 +364,11 @@ class Player(VoiceProtocol):
 
         self._should_reconnect = reconnect
         async with self._condition.timeout(timeout):
-            await self._guild.change_voice_state(channel=self.channel, self_mute=self_mute, self_deaf=self_deaf)
+            await self._guild.change_voice_state(
+                channel=self.channel,  # ty: ignore[invalid-argument-type]
+                self_mute=self_mute,
+                self_deaf=self_deaf,
+            )
 
         self._node._players[self._guild.id] = self
 

@@ -33,7 +33,7 @@ that's intuitive and easy to use.
 - Lavalink v4+ and Nodelink support; including plugins.
 - All popular discord libraries supported.
 - Advanced AutoPlay and track recommendations for continuous play.
-- Fully annotated and complies with Pyright strict typing.
+- Fully annotated and type checked with ty.
 
 
 ## Migrating from Version 3 to Version 4:

@@ -85,8 +85,8 @@ jobs:
       - name: Install project and dev dependencies
         run: uv sync --frozen
 
-      - name: Run Pyright
-        run: uv run --with pyright==1.1.408 pyright
+      - name: Run ty
+        run: uv run ty check
 
       - name: Lint with Ruff
         run: uv run ruff check .
