@@ -43,20 +43,20 @@ import asyncio
 import inspect
 import json
 from contextlib import asynccontextmanager
-from types import MappingProxyType
+from types import MappingProxyType, SimpleNamespace
 from typing import TYPE_CHECKING, Any, Literal, Never, overload
 
 from .helpers import LoadBalancingStrategy, NodeStrategy
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, ItemsView, Iterator, MutableMapping, ValuesView
+    from collections.abc import AsyncGenerator, ItemsView, Iterator, Mapping, MutableMapping, ValuesView
 
     from .node import Node
     from .types_.rest import VoiceStateT
 
 
-__all__ = ("JSON_DUMPS", "JSON_LOADS", "MISSING", "NodeMapping", "VoiceUpdateCondition")
+__all__ = ("JSON_DUMPS", "JSON_LOADS", "MISSING", "ExtrasNamespace", "NodeMapping", "VoiceUpdateCondition")
 
 
 def _json_dumps(obj: Any, /) -> bytes:
@@ -96,6 +96,14 @@ class _MissingSentinel:
 
 
 MISSING: Any = _MissingSentinel()
+
+
+class ExtrasNamespace(SimpleNamespace):
+    def __init__(self, data: Mapping[str, Any] | None = None, /, **kwargs: Any) -> None:
+        super().__init__(**{**(data or {}), **kwargs})
+
+    def __iter__(self) -> Iterator[tuple[str, Any]]:
+        return iter(self.__dict__.items())
 
 
 class NodeMapping:

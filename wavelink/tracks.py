@@ -19,9 +19,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Self
 
 from .enums import LoadResult
-
-
-# from types import SimpleNamespace
+from .utils import ExtrasNamespace
 
 
 if TYPE_CHECKING:
@@ -48,6 +46,30 @@ class Artist:
 
 
 class Track:
+    __slots__ = (
+        "_album",
+        "_artist",
+        "_artwork_url",
+        "_author",
+        "_encoded",
+        "_end",
+        "_extras",
+        "_identifier",
+        "_is_preview",
+        "_isrc",
+        "_length",
+        "_playlist",
+        "_plugin_info",
+        "_position",
+        "_preview_url",
+        "_seekable",
+        "_source_name",
+        "_start",
+        "_stream",
+        "_title",
+        "_uri",
+    )
+
     def __init__(self, data: TrackRespT | TrackT, *, playlist: Playlist | None = None) -> None:
         self._encoded: str = data["encoded"]
 
@@ -65,7 +87,7 @@ class Track:
         self._source_name = info["sourceName"]
         self._start = self._position
         self._end: int = self._length
-        self._user_data = data["userData"]
+        self._extras = ExtrasNamespace(data["userData"])
         self._playlist = playlist
 
         plugin: Mapping[Any, Any] = data["pluginInfo"]
@@ -148,6 +170,14 @@ class Track:
     @end.setter
     def end(self, value: int | None) -> None:
         self._end = max(1, min(self._length, value)) if value is not None else self._length
+
+    @property
+    def extras(self) -> ExtrasNamespace:
+        return self._extras
+
+    @extras.setter
+    def extras(self, value: ExtrasNamespace | Mapping[str, Any]) -> None:
+        self._extras = value if isinstance(value, ExtrasNamespace) else ExtrasNamespace(value)
 
     @property
     def album(self) -> Album:

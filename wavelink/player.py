@@ -32,7 +32,7 @@ from .utils import MISSING, VoiceUpdateCondition
 
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Mapping
 
     from wavelink.enums import Source
 
@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from .node import Node
     from .types_.rest import PlayerRespT, UpdatePlayerReqT
     from .types_.websocket import PlayerStateT, WebSocketClosedEventT
+    from .utils import ExtrasNamespace
 
 
 P = ParamSpec("P")
@@ -435,7 +436,7 @@ class Player(VoiceProtocol):
         data: UpdatePlayerReqT = {
             "endTime": playable.end,
             "position": playable.start,
-            "track": {"encoded": playable.encoded},
+            "track": {"encoded": playable.encoded, "userData": dict(playable.extras)},
         }
 
         if volume is not None:
@@ -521,6 +522,7 @@ class Player(VoiceProtocol):
         volume: int | None = None,
         paused: bool | None = None,
         replace: bool = True,
+        extras: ExtrasNamespace | Mapping[str, Any] | None = None,
     ) -> None:
         """|coro|
 
@@ -555,6 +557,9 @@ class Player(VoiceProtocol):
             An optional :class:`bool` indicating whether to directly replace the currently playing track. If set to
             ``False``, the player will not start playing the requested track if a track is currently playing.
             Defaults to ``True``.
+        extras: :class:`~wavelink.ExtrasNamespace` | Mapping[str, Any] | None
+            Optional extras to attach to the track, available via ``Track.extras`` on the tracks received in events.
+            All values must be JSON serializable. Defaults to ``None``.
 
         Raises
         ------
@@ -577,6 +582,8 @@ class Player(VoiceProtocol):
         elif identifier:
             data["track"]["identifier"] = identifier
 
+        if extras is not None:
+            data["track"]["userData"] = dict(extras)
         if volume is not None:
             data["volume"] = volume
         if paused is not None:
@@ -674,8 +681,15 @@ class Player(VoiceProtocol):
         """
         assert self._guild_id
 
-        encoded: str | None = f"{self.queue.get():b64}" if self.queue else None
-        data: UpdatePlayerReqT = {"track": {"encoded": encoded}}
+        data: UpdatePlayerReqT = {"track": {"encoded": None}}
+
+        if self.queue:
+            track = self.queue.get()
+            data = {
+                "endTime": track.end,
+                "position": track.start,
+                "track": {"encoded": track.encoded, "userData": dict(track.extras)},
+            }
 
         await self.node.update_player(self._guild_id, data=data, no_replace=False)
 
