@@ -36,7 +36,7 @@ from .events import *
 from .exceptions import *
 from .player import Player
 from .tracks import Search
-from .utils import JSON_LOADS, MISSING, NodeMapping
+from .utils import JSON_DUMPS, JSON_LOADS, MISSING, NodeMapping
 from .websocket import Websocket
 
 
@@ -91,7 +91,8 @@ class Route:
     def request(self, client: aiohttp.ClientSession, *, headers: MutableMapping[str, str]) -> _RequestContextManager:
         headers.update(self._extra_headers)
 
-        req = client.request(self._method, url=self._url, headers=headers, params=self._params, json=self._data or None)
+        data = aiohttp.BytesPayload(JSON_DUMPS(self._data), content_type="application/json") if self._data else None
+        req = client.request(self._method, url=self._url, headers=headers, params=self._params, data=data)
         return req
 
     @property

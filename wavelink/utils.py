@@ -56,15 +56,27 @@ if TYPE_CHECKING:
     from .types_.rest import VoiceStateT
 
 
-__all__ = ("JSON_LOADS", "MISSING", "NodeMapping", "VoiceUpdateCondition")
+__all__ = ("JSON_DUMPS", "JSON_LOADS", "MISSING", "NodeMapping", "VoiceUpdateCondition")
+
+
+def _json_dumps(obj: Any, /) -> bytes:
+    return json.dumps(obj).encode()
 
 
 try:
-    import orjson  # type: ignore
+    import msgspec  # type: ignore
 
-    JSON_LOADS: Any = orjson.loads  # type: ignore
+    JSON_LOADS: Any = msgspec.json.decode  # type: ignore
+    JSON_DUMPS: Any = msgspec.json.encode  # type: ignore
 except ImportError:
-    JSON_LOADS: Any = json.loads  # type: ignore
+    try:
+        import orjson  # type: ignore
+
+        JSON_LOADS: Any = orjson.loads  # type: ignore
+        JSON_DUMPS: Any = orjson.dumps  # type: ignore
+    except ImportError:
+        JSON_LOADS: Any = json.loads  # type: ignore
+        JSON_DUMPS: Any = _json_dumps  # type: ignore
 
 
 class _MissingSentinel:
