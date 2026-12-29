@@ -31,6 +31,22 @@ if TYPE_CHECKING:
     from .types_.websocket import TrackT
 
 
+class Album:
+    __slots__ = ("name", "url")
+
+    def __init__(self, data: Mapping[Any, Any]) -> None:
+        self.name: str | None = data.get("albumName")
+        self.url: str | None = data.get("albumUrl")
+
+
+class Artist:
+    __slots__ = ("artwork", "url")
+
+    def __init__(self, data: Mapping[Any, Any]) -> None:
+        self.url: str | None = data.get("artistUrl")
+        self.artwork: str | None = data.get("artistArtworkUrl")
+
+
 class Track:
     def __init__(self, data: TrackRespT | TrackT, *, playlist: Playlist | None = None) -> None:
         self._encoded: str = data["encoded"]
@@ -52,7 +68,12 @@ class Track:
         self._user_data = data["userData"]
         self._playlist = playlist
 
-        # TODO: Plugin stuff...
+        plugin: Mapping[Any, Any] = data["pluginInfo"]
+        self._plugin_info = plugin
+        self._album = Album(plugin)
+        self._artist = Artist(plugin)
+        self._preview_url: str | None = plugin.get("previewUrl")
+        self._is_preview: bool | None = plugin.get("isPreview")
 
     def __repr__(self) -> str:
         return f"Track(identifier={self._identifier!r}, source={self._source_name!r}, stream={self._stream})"
@@ -127,6 +148,26 @@ class Track:
     @end.setter
     def end(self, value: int | None) -> None:
         self._end = max(1, min(self._length, value)) if value is not None else self._length
+
+    @property
+    def album(self) -> Album:
+        return self._album
+
+    @property
+    def artist(self) -> Artist:
+        return self._artist
+
+    @property
+    def preview_url(self) -> str | None:
+        return self._preview_url
+
+    @property
+    def is_preview(self) -> bool | None:
+        return self._is_preview
+
+    @property
+    def plugin_info(self) -> Mapping[Any, Any]:
+        return MappingProxyType(self._plugin_info)
 
     def hms(self, ms: int) -> tuple[int, int, int]:
         seconds, _ = divmod(ms, 1000)

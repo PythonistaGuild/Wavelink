@@ -28,4 +28,11 @@ from .helpers import *
 from .node import MusicBot as MusicBot, Node as Node, Pool as Pool, Route as Route
 from .player import Player as Player
 from .queue import Queue as Queue
-from .tracks import Playlist as Playlist, PlaylistInfo as PlaylistInfo, Search as Search, Track as Track
+from .tracks import (
+    Album as Album,
+    Artist as Artist,
+    Playlist as Playlist,
+    PlaylistInfo as PlaylistInfo,
+    Search as Search,
+    Track as Track,
+)
