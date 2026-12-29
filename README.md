@@ -6,7 +6,7 @@
 ![Python Version](https://img.shields.io/pypi/pyversions/Wavelink)
 [![PyPI - Version](https://img.shields.io/pypi/v/Wavelink)](https://pypi.org/project/wavelink/)
 [![Github License](https://img.shields.io/github/license/PythonistaGuild/Wavelink)](LICENSE)
-[![Lavalink Version](https://img.shields.io/badge/Lavalink-v4.0%2B-blue?color=%23FB7713)](https://lavalink.dev)
+[![Lavalink Version](https://img.shields.io/badge/Lavalink-v4.2.0%2B-blue?color=%23FB7713)](https://lavalink.dev)
 ![Lavalink Plugins](https://img.shields.io/badge/Lavalink_Plugins-Native_Support-blue?color=%2373D673)
 
 
@@ -30,7 +30,7 @@ that's intuitive and easy to use.
 
 - Stateful, event-driven design
 - Asynchronous first with faster websockets using Picows.
-- Lavalink v4+ and Nodelink support; including plugins.
+- Lavalink v4.2.0+ and Nodelink support; including plugins.
 - All popular discord libraries supported.
 - Advanced AutoPlay and track recommendations for continuous play.
 - Fully annotated and type checked with ty.
@@ -68,7 +68,7 @@ pip install -U wavelink
 
 ## Lavalink
 
-**Lavalink v4+** is required.
+**Lavalink v4.2.0+** is required.
 See: [Lavalink](https://github.com/lavalink-devs/Lavalink/releases)
 
 For spotify support, simply install and use [LavaSrc](https://github.com/topi314/LavaSrc)

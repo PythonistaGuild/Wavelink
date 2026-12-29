@@ -18,7 +18,7 @@
 .. image:: https://img.shields.io/readthedocs/wavelink?style=flat-square
    :alt: Read the Docs
 
-.. image:: https://img.shields.io/badge/Lavalink-4.0.0%2B-pink
+.. image:: https://img.shields.io/badge/Lavalink-4.2.0%2B-pink
    :alt: Static Badge
 
 
@@ -32,7 +32,7 @@ Wavelink is a powerful Lavalink and Nodelink wrapper for Python discord librarie
       <ul>
          <li class="toctree-l1"><span>Stateful, event-driven design.</span></li>
          <li class="toctree-l1"><span>Asynchronous first with faster websockets using Picows.</span></li>
-         <li class="toctree-l1"><span>Lavalink v4+ and Nodelink support; including plugins.</span></li>
+         <li class="toctree-l1"><span>Lavalink v4.2.0+ and Nodelink support; including plugins.</span></li>
          <li class="toctree-l1"><span>All popular discord libraries supported.</span></li>
          <li class="toctree-l1"><span>Advanced AutoPlay and track recommendations for continuous play.</span></li>
          <li class="toctree-l1"><span>Fully annotated and type checked with ty.</span></li>
