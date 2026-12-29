@@ -50,7 +50,7 @@ PY_314: bool = sys.version_info >= (3, 14)
 
 class WebsocketFrame(WSListener):
     HEARTBEAT_FAILURE: ClassVar[int] = 3008
-    RECONNECT_CODES: ClassVar[tuple[int, ...]] = (1001, 1005, 1006, 1011, 1012, 1013)
+    RECONNECT_CODES: ClassVar[tuple[int, ...]] = (0, 1001, 1005, 1006, 1011, 1012, 1013)
 
     def __init__(self, socket: Websocket, /) -> None:
         self._socket = socket
@@ -114,7 +114,7 @@ class WebsocketFrame(WSListener):
 
     async def _possible_heartbeat_failure(self, transport: WSTransport) -> None:
         await asyncio.sleep(1)
-        if self._has_code:
+        if self._has_code or self._socket._closing:
             return
 
         await self.on_close_code(transport, code=self.HEARTBEAT_FAILURE)
@@ -202,7 +202,9 @@ class Websocket:
         except TimeoutError:
             LOGGER.debug("Unable to gracefully close %s connection.", self)
 
-        await self._node._cleanup_stale()
+        if not self._node._is_reconnecting:
+            await self._node._cleanup_stale()
+
         self._connected = False
         self._frame_listener = MISSING
         self._transport = MISSING
@@ -235,8 +237,8 @@ class Websocket:
     async def ws_stats(self, data: StatsMsgT) -> None:
         LOGGER.debug("%s received websocket STATS message: %s", self, data)
 
-        data.pop("op")
         updated: Any = data
+        updated.pop("op")
 
         stats = self._node._update_stats(updated)
         self._node._dispatch("node_stats", data=stats)

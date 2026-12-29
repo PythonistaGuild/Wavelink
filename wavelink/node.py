@@ -286,6 +286,7 @@ class Node:
         self._is_reconnecting = False
 
         if not self._is_connected:
+            await self._cleanup_stale()
             # TODO: Proper exception...
             raise
 
