@@ -18,7 +18,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import secrets
-import urllib.parse
 from functools import cached_property
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -64,6 +63,9 @@ __all__ = ("MusicBot", "Node", "Pool")
 
 
 LOGGER: logging.Logger = logging.getLogger(__name__)
+
+
+class _EmptyResult(Exception): ...
 
 
 class Route:
@@ -140,6 +142,8 @@ class Node:
         self._client = client
         self._is_connected = False
         self._http = http_session
+        self._owns_http = http_session is None
+        self._socket: Websocket | None = None
 
         self._stats: StatsData = MISSING
         self._raw_stats: StatsDataT = {}
@@ -154,6 +158,7 @@ class Node:
         self._heartbeat = max(5, heartbeat)
         self._is_closing: bool = False
         self._is_reconnecting: bool = False
+        self._reconnect_task: asyncio.Task[Any] | None = None
 
         self._session_event: asyncio.Event = asyncio.Event()
         self._tasks: set[asyncio.Task[None]] = set()
@@ -201,8 +206,9 @@ class Node:
         return MappingProxyType(headers)
 
     async def _setup(self) -> None:
-        if not self._http:
+        if not self._http or self._http.closed:
             self._http = aiohttp.ClientSession()
+            self._owns_http = True
 
         version = await self.fetch_version()
         splat = version.split(".")
@@ -233,15 +239,18 @@ class Node:
         try:
             async with asyncio.timeout(5):
                 await self._session_event.wait()
-        except TimeoutError:
-            # TODO: Reraise exception...
-            await self.close()
-            return
+                self._session_event.clear()
 
-        self._session_event.clear()
+                if self._should_resume:
+                    await self.update_session(data={"resuming": self._should_resume, "timeout": self._resume_timeout})
+        except Exception:
+            if soft:
+                await ws.close()
+                self._is_connected = False
+            else:
+                await self.close()
 
-        if self._should_resume and not soft:
-            await self.update_session(data={"resuming": self._should_resume, "timeout": self._resume_timeout})
+            raise
 
     async def _reconnect(self, *, resume: bool = False) -> None:
         if self._is_reconnecting:
@@ -255,6 +264,7 @@ class Node:
             return
 
         self._is_reconnecting = True
+        self._reconnect_task = asyncio.current_task()
         LOGGER.warning("Attempting reconnect logic on %r.", self)
 
         backoff = Backoff(maximum_time=20)
@@ -284,19 +294,23 @@ class Node:
             await asyncio.sleep(delay)
 
         self._is_reconnecting = False
+        self._reconnect_task = None
 
         if not self._is_connected:
             await self._cleanup_stale()
-            # TODO: Proper exception...
-            raise
+            raise NodeDisconnectedError(f"{self!r} was unable to reconnect. No attempts remaining.")
 
     async def close(self) -> None:
-        if self._is_closing or not self._is_connected:
+        if self._is_closing:
             return
 
         self._is_closing = True
 
-        if self._http:
+        if self._reconnect_task:
+            self._reconnect_task.cancel()
+            self._is_reconnecting = False
+
+        if self._http and self._owns_http:
             try:
                 await self._http.close()
             except Exception as e:
@@ -307,6 +321,8 @@ class Node:
                 await self._socket.close()
             except Exception as e:
                 LOGGER.debug("Unable to gracefully close 'Websocket' on %s: %s", self, e)
+
+        await self._cleanup_stale()
 
         self._stats = MISSING
         self._raw_stats = {}
@@ -390,8 +406,11 @@ class Node:
         # ... (e.g network issues, small cpu buffering, YouTube issues, etc...)
         # deficit frames are weighted stronger as they can indicate longer term issues with the node
         # ...being able to keep up.
-        if self._stats is MISSING or not self._stats.frames:
+        if self._stats is MISSING:
             return float("inf")
+
+        if not self._stats.frames:
+            return 0
 
         nulled = (self._stats.frames.nulled / 3000) * 300
         deficit = (abs(self._stats.frames.deficit) / 3000) * 600
@@ -427,10 +446,12 @@ class Node:
         return self.penalty() + self._penalty_compound
 
     def is_disqualified(self) -> bool:
-        return False
+        return not self._is_connected or self._is_reconnecting
 
     async def request(self, route: Route) -> bytes | None:
-        assert self._http
+        if not self._http or self._http.closed:
+            raise NodeDisconnectedError(f"{self!r} is not currently connected. Please connect the Node first.")
+
         data: bytes | None = None
 
         async with route.request(self._http, headers=self.headers) as resp:
@@ -468,19 +489,31 @@ class Node:
         if not identifier:
             raise ValueError("The 'identifier' parameter cannot be empty.")
 
-        encoded = urllib.parse.quote_plus(identifier, safe=":")
-        route = Route(self._uri, "/v4/loadtracks", params={"identifier": encoded})
+        route = Route(self._uri, "/v4/loadtracks", params={"identifier": identifier})
         data: LoadResultDataT = await self.request_json(route=route)
         return data
 
     @task_cache.taskcache(ttl=60 * 60, evict_on_exception=True)
-    async def load_tracks(self, identifier: str, /) -> Search:
+    async def _load_tracks(self, identifier: str, /) -> LoadResultDataT:
         data: LoadResultDataT = await self.raw_load_tracks(identifier)
+
+        if data["loadType"] == "empty":
+            raise _EmptyResult
 
         if data["loadType"] == "error":
             inner = data["data"]
             cause = inner["cause"]
             raise TrackException(f"Unable to load tracks with search: {identifier!r}: {cause}", data=inner)
+
+        return data
+
+    async def load_tracks(self, identifier: str, /) -> Search:
+        data: LoadResultDataT
+
+        try:
+            data = await self._load_tracks(identifier)
+        except _EmptyResult:
+            data = {"loadType": "empty", "data": {}}
 
         return Search(identifier, data=data)
 
@@ -512,7 +545,10 @@ class Node:
         path = f"/v4/sessions/{self._session_id}/players/{guild_id}"
         route = Route(self._uri, path, method="PATCH", params={"noReplace": str(no_replace).lower()}, data=data)
 
-        result = await self.request_json(route)
+        result: PlayerRespT = await self.request_json(route)
+        if player := self.get_player(int(guild_id)):
+            player._player_update(result)
+
         return result
 
     # DELETE /sessions/{sessionId}/players/{guildId}
@@ -673,8 +709,7 @@ class Pool:
         # TODO: Exception...
         node = node or self.get_node()
         if not node:
-            # TODO: Exception...
-            raise
+            raise NodeNotFound("No Node was provided or could be found to search with.")
 
         return await node.search(search, source=source)
 

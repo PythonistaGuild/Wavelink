@@ -82,6 +82,10 @@ class WebsocketFrame(WSListener):
 
         return coro
 
+    def on_ws_connected(self, transport: WSTransport) -> None:
+        if self._socket._closing:
+            transport.disconnect()
+
     def on_ws_disconnected(self, transport: WSTransport) -> None:
         if self._has_code:
             return
@@ -168,15 +172,20 @@ class Websocket:
 
         uri = f"{self._node._uri.removesuffix('/')}/v4/websocket"
         uri = uri.replace("https://", "wss://").replace("http://", "ws://")
-        transport, listener = await ws_connect(
-            self.listener_factory,
-            uri,
-            extra_headers=headers,
-            enable_auto_ping=True,
-            enable_auto_pong=True,
-            auto_ping_strategy=WSAutoPingStrategy.PING_PERIODICALLY,
-            auto_ping_idle_timeout=self._heartbeat,
-        )
+
+        try:
+            transport, listener = await ws_connect(
+                self.listener_factory,
+                uri,
+                extra_headers=headers,
+                enable_auto_ping=True,
+                enable_auto_pong=True,
+                auto_ping_strategy=WSAutoPingStrategy.PING_PERIODICALLY,
+                auto_ping_idle_timeout=self._heartbeat,
+            )
+        except asyncio.CancelledError:
+            self._closing = True
+            raise
 
         self._transport = transport
         self._frame_listener = cast("WebsocketFrame", listener)
@@ -204,6 +213,7 @@ class Websocket:
 
         if not self._node._is_reconnecting:
             await self._node._cleanup_stale()
+            await self._node.close()
 
         self._connected = False
         self._frame_listener = MISSING
@@ -246,10 +256,18 @@ class Websocket:
     async def ws_event(self, data: EventT) -> None:
         LOGGER.debug("%s received websocket EVENT message: %s", self, data)
 
+        player = self._node.get_player(int(data["guildId"]))
+
         match data:
             case {"type": "TrackStartEvent"}:
+                if player:
+                    player._is_playing = True
+
                 self._node._dispatch("track_start", data)
             case {"type": "TrackEndEvent"}:
+                if player and data["reason"] != "replaced":
+                    player._is_playing = False
+
                 self._node._dispatch("track_end", data)
             case {"type": "TrackExceptionEvent"}:
                 self._node._dispatch("track_exception", data)

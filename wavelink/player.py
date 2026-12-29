@@ -15,6 +15,7 @@ limitations under the License.
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import inspect
 import logging
@@ -39,7 +40,7 @@ if TYPE_CHECKING:
     from .enums import EventType
     from .helpers import InactivityStrategy
     from .node import Node
-    from .types_.rest import UpdatePlayerReqT
+    from .types_.rest import PlayerRespT, UpdatePlayerReqT
     from .types_.websocket import PlayerStateT, WebSocketClosedEventT
 
 
@@ -107,6 +108,9 @@ class Player(VoiceProtocol):
     def __init__(self, client: Client, channel: Connectable, /, *, node: Node | None = None) -> None:
         super().__init__(client, channel)
 
+        self._guild: Guild | None = None
+        self._guild_id: int | None = None
+
         node = node or self._get_node()
         if not node:
             raise NodeNotFound(f"No Node was provided or could be found and used for {self!r}.")
@@ -119,10 +123,9 @@ class Player(VoiceProtocol):
         self._inactivity: InactivityStrategy | type[InactivityStrategy] | None = node._inactivity
 
         self._node: Node = node
-        self._guild: Guild | None = None
-        self._guild_id: int | None = None
 
         self._condition = VoiceUpdateCondition()
+        self._voice_task: asyncio.Task[Any] | None = None
         self._should_reconnect = MISSING
 
         self._volume: int = 100
@@ -282,7 +285,7 @@ class Player(VoiceProtocol):
         if isinstance(self.client, wavelink.MusicBot):
             return self.client.get_node()
 
-        pool = getattr(self, "wave", getattr(self, "pool", None))
+        pool = getattr(self.client, "wave", getattr(self.client, "pool", None))
         if not pool:
             return
 
@@ -301,6 +304,11 @@ class Player(VoiceProtocol):
         self._ping = data["ping"]
         self._position = data["position"]
         self._last_update = data["time"]
+
+    def _player_update(self, data: PlayerRespT) -> None:
+        self._is_playing = data["track"] is not None
+        self._is_paused = data["paused"]
+        self._volume = data["volume"]
 
     async def on_voice_server_update(self, data: VoiceServerUpdatePayload) -> None:
         endpoint = data["endpoint"]
@@ -342,7 +350,9 @@ class Player(VoiceProtocol):
         if self._condition.waiting:
             return
 
+        self._voice_task = asyncio.current_task()
         await self._condition.wait()
+        self._voice_task = None
         assert self._guild_id
 
         data: UpdatePlayerReqT = {"voice": self._condition.as_dict()}
@@ -361,6 +371,7 @@ class Player(VoiceProtocol):
 
         if not self._guild:
             self._guild = self.channel.guild
+            self._guild_id = self._guild.id
 
         self._should_reconnect = reconnect
         async with self._condition.timeout(timeout):
@@ -393,6 +404,10 @@ class Player(VoiceProtocol):
                 LOGGER.debug("Unable to destroy player on Lavalink: %s. Disregarding.", e)
 
         node._players.pop(self._guild_id, None)
+        if self._voice_task:
+            self._voice_task.cancel()
+
+        self._is_playing = False
         self._condition.reset()
         self.queue.clear()
 
@@ -477,7 +492,7 @@ class Player(VoiceProtocol):
         """
         assert self._guild
 
-        result = await self._node.search(search)
+        result = await self._node.search(search, source=source)
         playable = result.first
 
         if not playable:
