@@ -561,13 +561,14 @@ class Node:
 
         return cls(self, data=data)
 
-    def _player_dispatch(self, event: str) -> None:
-        event_type = EventType(event)
+    def _player_dispatch(self, event: str, payload: Any) -> None:
+        player = getattr(payload, "player", None)
+        if not player or player._inactivity is None:
+            return
 
-        for player in self._players.values():
-            task = asyncio.create_task(player._event_dispatched(event_type), name=f"Wavelink:PlayerEvent-{event}")
-            self._tasks.add(task)
-            task.add_done_callback(self._tasks.discard)
+        task = asyncio.create_task(player._event_dispatched(EventType(event)), name=f"Wavelink:PlayerEvent-{event}")
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
 
     def _dispatch(self, name: str, data: Any) -> None:
         # Event data payload...
@@ -579,7 +580,7 @@ class Node:
             self._client.dispatch(event, payload) if payload else self._client.dispatch(event)
 
         # Dispatch to Player for Inactivity checks etc...
-        self._player_dispatch(name)
+        self._player_dispatch(name, payload)
 
         # Check if we can dispatch to Node built-in events...
         func = getattr(self, f"on_{name}", None)
