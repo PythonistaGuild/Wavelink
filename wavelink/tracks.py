@@ -76,8 +76,6 @@ class Track:
 
         This class was renamed from ``Playable``. The ``search`` method was removed, see: :meth:`~wavelink.Pool.search`.
 
-        Equality now only checks the track encoding. Previously tracks with the same identifier were also equal.
-
     Supported Operations
     --------------------
 
@@ -90,9 +88,9 @@ class Track:
     +------------+----------------------------------------+------------------------------------------------------+
     | __bytes__  | ``bytes(track)``                       | The encoded track string as :class:`bytes`.          |
     +------------+----------------------------------------+------------------------------------------------------+
-    | __hash__   | ``hash(track)``                        | The hash of the encoded track string.                |
+    | __hash__   | ``hash(track)``                        | The hash of the identifier of this track.            |
     +------------+----------------------------------------+------------------------------------------------------+
-    | __eq__     | ``track == other``, ``track != other`` | Whether this track is equal to another.              |
+    | __eq__     | ``track == other``, ``track != other`` | Whether both tracks have the same identifier.        |
     +------------+----------------------------------------+------------------------------------------------------+
     | __len__    | ``len(track)``                         | The duration of this track in milliseconds.          |
     +------------+----------------------------------------+------------------------------------------------------+
@@ -165,13 +163,13 @@ class Track:
         return self._encoded.encode("UTF-8")
 
     def __hash__(self) -> int:
-        return hash(self._encoded)
+        return hash(self._identifier)
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, Track):
             return NotImplemented
 
-        return other._encoded == self._encoded
+        return other._identifier == self._identifier
 
     def __len__(self) -> int:
         return self._length
