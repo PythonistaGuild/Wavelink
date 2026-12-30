@@ -37,6 +37,11 @@ dependencies = [
     "picows>=2",
 ]
 
+[project.optional-dependencies]
+speed = [
+    "msgspec>=0.19.0",
+]
+
 [project.urls]
 Homepage = "https://github.com/PythonistaGuild/Wavelink"
 "Issue Tracker" = "https://github.com/PythonistaGuild/Wavelink/issues"
@@ -153,10 +158,6 @@ compat = [
     "discord-py>=2.7.1",
     "nextcord>=3.2.0",
     "disnake>=2.12.0",
-]
-
-speed = [
-    "msgspec>=0.19.0",
 ]
 
 docs-dev = [
