@@ -20,6 +20,7 @@ import random
 from collections import deque
 from typing import TYPE_CHECKING
 
+from .enums import LoadResult
 from .tracks import Search
 
 
@@ -75,23 +76,18 @@ class Queue:
 
             getter.set_result(self._items.popleft())
 
-    # TODO accommodate Search returning Playlist once implemented using .extend()
     def put(self, item: Track | Search) -> None:
         if isinstance(item, Search):
-            if item.first is None:
-                return
-            self._items.append(item.first)
-        else:
-            self._items.append(item)
+            return self.extend(item if item.result is LoadResult.playlist else item.tracks[:1])
+
+        self._items.append(item)
         self._wake_getters()
 
     def prepend(self, item: Track | Search) -> None:
         if isinstance(item, Search):
-            if item.first is None:
-                return
-            self._items.appendleft(item.first)
-        else:
-            self._items.appendleft(item)
+            return self.extend_prepend(item if item.result is LoadResult.playlist else item.tracks[:1])
+
+        self._items.appendleft(item)
         self._wake_getters()
 
     def extend(self, tracks: Iterable[Track] | Search) -> None:
@@ -116,6 +112,10 @@ class Queue:
         except asyncio.CancelledError:
             if not getter.done():
                 getter.cancel()
+
+            elif not getter.cancelled():
+                self._items.appendleft(getter.result())
+                self._wake_getters()
 
             try:
                 self._getters.remove(getter)
