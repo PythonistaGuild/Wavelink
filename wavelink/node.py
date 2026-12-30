@@ -623,7 +623,7 @@ class Node:
 
         # Check if we can dispatch to Node built-in events...
         func = getattr(self, f"on_{name}", None)
-        if not func:
+        if not func or getattr(func, "__func__", None) in self._default_hooks:
             return
 
         coro = func(payload) if payload else func()
@@ -644,6 +644,16 @@ class Node:
     async def on_track_exception(self, payload: TrackExceptionPayload) -> None: ...
 
     async def on_websocket_closed(self, payload: WebsocketClosedPayload) -> None: ...
+
+    _default_hooks: ClassVar[frozenset[Any]] = frozenset(
+        (
+            on_track_start,
+            on_track_end,
+            on_track_stuck,
+            on_track_exception,
+            on_websocket_closed,
+        )
+    )
 
 
 # TODO: Correct arg typings...
