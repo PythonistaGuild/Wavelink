@@ -18,7 +18,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import sys
-from typing import TYPE_CHECKING, Any, ClassVar, cast, no_type_check
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from picows import (
     WSAutoPingStrategy,
@@ -65,22 +65,24 @@ class WebsocketFrame(WSListener):
 
         return self._loop.get_task_factory() == asyncio.eager_task_factory
 
-    def _get_method(self, data: WSMsgT) -> Coroutine[Any, Any, None] | None:
-        coro: Coroutine[Any, Any, None] | None = None
+    def _create_task(self, coro: Coroutine[Any, Any, None]) -> None:
+        t = asyncio.create_task(coro)
 
-        match data:
-            case {"op": "ready"}:
-                coro = self._socket.ws_ready(data)
-            case {"op": "playerUpdate"}:
-                coro = self._socket.ws_player_update(data)
-            case {"op": "stats"}:
-                coro = self._socket.ws_stats(data)
-            case {"op": "event"}:
-                coro = self._socket.ws_event(data)
+        self._tasks.add(t)
+        t.add_done_callback(self._tasks.discard)
+
+    def _process(self, data: WSMsgT) -> None:
+        match data["op"]:
+            case "ready":
+                self._socket.ws_ready(data)
+            case "playerUpdate":
+                self._socket.ws_player_update(data)
+            case "stats":
+                self._socket.ws_stats(data)
+            case "event":
+                self._socket.ws_event(data)
             case _:
                 LOGGER.debug("Unable to process unknown websocket message: %s", data)
-
-        return coro
 
     def on_ws_connected(self, transport: WSTransport) -> None:
         if self._socket._closing:
@@ -94,27 +96,18 @@ class WebsocketFrame(WSListener):
         self._tasks.add(t)
         t.add_done_callback(self._tasks.discard)
 
-    @no_type_check  # asyncio has bad typing for the tasks in 3.14
     def on_ws_frame(self, transport: WSTransport, frame: WSFrame) -> None:
-        if frame.msg_type is WSMsgType.PING:
-            transport.send_pong(frame.get_payload_as_bytes())
-            return
-
-        coro = None
-        data = None
         if frame.msg_type is WSMsgType.TEXT:
-            data = JSON_LOADS(frame.get_payload_as_bytes())
-            coro = self._get_method(data)
+            try:
+                self._process(JSON_LOADS(frame.get_payload_as_bytes()))
+            except Exception:
+                LOGGER.exception("Ignoring exception while processing a message on %r.", self._socket)
+
+        elif frame.msg_type is WSMsgType.PING:
+            transport.send_pong(frame.get_payload_as_bytes())
+
         elif frame.msg_type is WSMsgType.CLOSE:
-            coro = self.on_close_code(transport, frame.get_close_code().value)
-
-        if not coro:
-            LOGGER.debug("Unable to find suitable callback for Websocket message: %s", data)
-            return
-
-        t = asyncio.create_task(coro, eager_start=True) if PY_314 else asyncio.create_task(coro)
-        self._tasks.add(t)
-        t.add_done_callback(self._tasks.discard)
+            self._create_task(self.on_close_code(transport, frame.get_close_code().value))
 
     async def _possible_heartbeat_failure(self, transport: WSTransport) -> None:
         await asyncio.sleep(1)
@@ -219,7 +212,7 @@ class Websocket:
         self._frame_listener = MISSING
         self._transport = MISSING
 
-    async def ws_ready(self, data: ReadyMsgT) -> None:
+    def ws_ready(self, data: ReadyMsgT) -> None:
         LOGGER.debug("%s received websocket READY message: %s", self, data)
         self._node._dispatch("node_ready", data)
 
@@ -234,17 +227,20 @@ class Websocket:
         if not self._node._players:
             return
 
-        await self._node._cleanup_stale()
+        t = asyncio.create_task(self._node._cleanup_stale())
 
-    async def ws_player_update(self, data: PlayerUpdateMsgT) -> None:
+        self._node._tasks.add(t)
+        t.add_done_callback(self._node._tasks.discard)
+
+    def ws_player_update(self, data: PlayerUpdateMsgT) -> None:
         LOGGER.debug("%s received websocket PLAYER_UPDATE message: %s", self, data)
 
         if player := self._node.get_player(int(data["guildId"])):
             player._lavalink_update(data["state"])
 
-        self._node._dispatch("player_update", data=dict(data))
+        self._node._dispatch("player_update", data)
 
-    async def ws_stats(self, data: StatsMsgT) -> None:
+    def ws_stats(self, data: StatsMsgT) -> None:
         LOGGER.debug("%s received websocket STATS message: %s", self, data)
 
         updated: Any = data
@@ -253,25 +249,25 @@ class Websocket:
         stats = self._node._update_stats(updated)
         self._node._dispatch("node_stats", data=stats)
 
-    async def ws_event(self, data: EventT) -> None:
+    def ws_event(self, data: EventT) -> None:
         LOGGER.debug("%s received websocket EVENT message: %s", self, data)
 
         player = self._node.get_player(int(data["guildId"]))
 
-        match data:
-            case {"type": "TrackStartEvent"}:
+        match data["type"]:
+            case "TrackStartEvent":
                 if player:
                     player._is_playing = True
 
                 self._node._dispatch("track_start", data)
-            case {"type": "TrackEndEvent"}:
+            case "TrackEndEvent":
                 if player and data["reason"] != "replaced":
                     player._is_playing = False
 
                 self._node._dispatch("track_end", data)
-            case {"type": "TrackExceptionEvent"}:
+            case "TrackExceptionEvent":
                 self._node._dispatch("track_exception", data)
-            case {"type": "TrackStuckEvent"}:
+            case "TrackStuckEvent":
                 self._node._dispatch("track_stuck", data)
-            case {"type": "WebSocketClosedEvent"}:
+            case "WebSocketClosedEvent":
                 self._node._dispatch("websocket_closed", data)
