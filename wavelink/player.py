@@ -28,7 +28,7 @@ from ._lib import VoiceProtocol
 from .exceptions import InvalidPlayerState, InvalidTrackError, NodeNotFound
 from .queue import Queue
 from .tracks import Search, Track
-from .utils import MISSING, VoiceUpdateCondition
+from .utils import MISSING, ExtrasNamespace, VoiceUpdateCondition
 
 
 if TYPE_CHECKING:
@@ -42,7 +42,6 @@ if TYPE_CHECKING:
     from .node import Node
     from .types_.rest import PlayerRespT, UpdatePlayerReqT
     from .types_.websocket import PlayerStateT, WebSocketClosedEventT
-    from .utils import ExtrasNamespace
 
 
 P = ParamSpec("P")
@@ -338,8 +337,10 @@ class Player(VoiceProtocol):
             self.channel = self._guild.get_channel(int(channel_id))  # type: ignore
 
         original = self._condition.channelId
-        self._condition.channelId = channel_id
-        self._condition.sessionId = data["session_id"]
+        if original != channel_id:
+            self._condition.channelId = channel_id
+        if self._condition.sessionId != data["session_id"]:
+            self._condition.sessionId = data["session_id"]
 
         self._is_deaf = data["self_deaf"]
         self._is_mute = data["self_mute"]
@@ -436,7 +437,7 @@ class Player(VoiceProtocol):
         data: UpdatePlayerReqT = {
             "endTime": playable.end,
             "position": playable.start,
-            "track": {"encoded": playable.encoded, "userData": dict(playable.extras)},
+            "track": {"encoded": playable.encoded, "userData": vars(playable.extras)},
         }
 
         if volume is not None:
@@ -583,7 +584,7 @@ class Player(VoiceProtocol):
             data["track"]["identifier"] = identifier
 
         if extras is not None:
-            data["track"]["userData"] = dict(extras)
+            data["track"]["userData"] = vars(extras) if isinstance(extras, ExtrasNamespace) else dict(extras)
         if volume is not None:
             data["volume"] = volume
         if paused is not None:
@@ -688,7 +689,7 @@ class Player(VoiceProtocol):
             data = {
                 "endTime": track.end,
                 "position": track.start,
-                "track": {"encoded": track.encoded, "userData": dict(track.extras)},
+                "track": {"encoded": track.encoded, "userData": vars(track.extras)},
             }
 
         await self.node.update_player(self._guild_id, data=data, no_replace=False)
