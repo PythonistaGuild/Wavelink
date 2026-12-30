@@ -37,7 +37,7 @@ from .events import *
 from .exceptions import *
 from .helpers import LoadBalancingStrategy
 from .player import Player
-from .tracks import Search
+from .tracks import Search, Track
 from .utils import JSON_DUMPS, JSON_LOADS, MISSING, NodeMapping
 from .websocket import Websocket
 
@@ -55,6 +55,8 @@ if TYPE_CHECKING:
         InfoRespT,
         LoadResultDataT,
         PlayerRespT,
+        RoutePlannerRespT,
+        TrackRespT,
         UpdatePlayerReqT,
         UpdateSessionReqT,
         UpdateSessionRespT,
@@ -81,7 +83,7 @@ class Route:
         method: HTTPMethod | None = None,
         extra_headers: Mapping[str, str] | None = None,
         params: Mapping[str, Any] | None = None,
-        data: Mapping[Any, Any] | None = None,
+        data: Mapping[Any, Any] | list[Any] | None = None,
     ) -> None:
         self._uri = uri.lower().removesuffix("/")
         self._path = path.removesuffix("/").removeprefix("/")
@@ -538,10 +540,26 @@ class Node:
         return await self.load_tracks(identifier)
 
     # GET /decodetrack
-    async def raw_decode_track(self, encoded: str) -> ...: ...
+    async def raw_decode_track(self, encoded: str, /) -> TrackRespT:
+        if not encoded:
+            raise ValueError("The 'encoded' parameter cannot be empty.")
+
+        route = Route(self._uri, "/v4/decodetrack", method="GET", params={"encodedTrack": encoded})
+        return await self.request_json(route)
+
+    async def decode_track(self, encoded: str, /) -> Track:
+        return Track(await self.raw_decode_track(encoded))
 
     # POST /decodetracks
-    async def raw_decode_tracks(self, encoded: list[str]) -> ...: ...
+    async def raw_decode_tracks(self, encoded: list[str], /) -> list[TrackRespT]:
+        if not encoded:
+            raise ValueError("The 'encoded' parameter cannot be empty.")
+
+        route = Route(self._uri, "/v4/decodetracks", method="POST", data=encoded)
+        return await self.request_json(route)
+
+    async def decode_tracks(self, encoded: list[str], /) -> list[Track]:
+        return [Track(track) for track in await self.raw_decode_tracks(encoded)]
 
     # GET /sessions/{sessionId}/players/{guildId}
     async def raw_fetch_player(self, guild_id: str | int, /) -> PlayerRespT:
@@ -596,13 +614,47 @@ class Node:
         return self._update_stats(raw, update=update)
 
     # GET /routeplanner/status
-    async def raw_fetch_route_planner_status(self) -> ...: ...
+    async def raw_fetch_route_planner_status(self) -> RoutePlannerRespT | None:
+        route = Route(self._uri, "/v4/routeplanner/status", method="GET")
+        return await self.request_json(route) or None
+
+    async def fetch_route_planner_status(self) -> RoutePlannerData | None:
+        raw = await self.raw_fetch_route_planner_status()
+        if not raw:
+            return
+
+        details = raw["details"]
+        current = details.get("currentAddress")
+
+        failing = [
+            FailingAddressData(
+                address=data["failingAddress"].removeprefix("/"),
+                timestamp=data["failingTimestamp"],
+                time=data["failingTime"],
+            )
+            for data in details["failingAddresses"]
+        ]
+
+        return RoutePlannerData(
+            type=raw["class"],
+            ip_block=IPBlockData(**details["ipBlock"]),
+            failing_addresses=failing,
+            rotate_index=details.get("rotateIndex"),
+            ip_index=details.get("ipIndex"),
+            current_address=current.removeprefix("/") if current else None,
+            current_address_index=details.get("currentAddressIndex"),
+            block_index=details.get("blockIndex"),
+        )
 
     # POST /routeplanner/free/address
-    async def free_address(self) -> ...: ...
+    async def free_address(self, address: str, /) -> None:
+        route = Route(self._uri, "/v4/routeplanner/free/address", method="POST", data={"address": address})
+        await self.request(route)
 
     # POST /routeplanner/free/all
-    async def free_all_addresses(self) -> ...: ...
+    async def free_all_addresses(self) -> None:
+        route = Route(self._uri, "/v4/routeplanner/free/all", method="POST")
+        await self.request(route)
 
     def _event_factory(self, name: str, data: Any) -> type | None:
         cls = _BasePayload._registry.get(name)

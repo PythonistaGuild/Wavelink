@@ -20,6 +20,12 @@ from .websocket import TrackExceptionT
 
 
 type LoadResultT = Literal["track", "playlist", "search", "empty", "error"]
+type RoutePlannerT = Literal[
+    "RotatingIpRoutePlanner",
+    "NanoIpRoutePlanner",
+    "RotatingNanoIpRoutePlanner",
+    "BalancingIpRoutePlanner",
+]
 
 
 class ErrorRespT(TypedDict):
@@ -146,6 +152,30 @@ class InfoRespT(TypedDict):
     sourceManagers: list[str]
     filters: list[str]
     plugins: list[PluginInfoT]
+
+
+class IPBlockT(TypedDict):
+    type: Literal["Inet4Address", "Inet6Address"]
+    size: str
+
+
+class FailingAddressT(TypedDict):
+    failingAddress: str
+    failingTimestamp: int
+    failingTime: str
+
+
+class RoutePlannerDetailsT(TypedDict):
+    ipBlock: IPBlockT
+    failingAddresses: list[FailingAddressT]
+    rotateIndex: NotRequired[str]
+    ipIndex: NotRequired[str]
+    currentAddress: NotRequired[str]
+    currentAddressIndex: NotRequired[str]
+    blockIndex: NotRequired[str]
+
+
+RoutePlannerRespT = TypedDict("RoutePlannerRespT", {"class": RoutePlannerT, "details": RoutePlannerDetailsT})
 
 
 type HTTPMethod = Literal["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD", "CONNECT", "TRACE"]

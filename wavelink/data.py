@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 
-__all__ = ("CPUData", "FrameData", "MemoryData", "StatsData")
+__all__ = ("CPUData", "FailingAddressData", "FrameData", "IPBlockData", "MemoryData", "RoutePlannerData", "StatsData")
 
 
 @dataclass(slots=True, frozen=True)
@@ -51,3 +51,28 @@ class StatsData:
     memory: MemoryData
     cpu: CPUData
     frames: FrameData | None
+
+
+@dataclass(slots=True, frozen=True)
+class IPBlockData:
+    type: str
+    size: str
+
+
+@dataclass(slots=True, frozen=True)
+class FailingAddressData:
+    address: str
+    timestamp: int
+    time: str
+
+
+@dataclass(slots=True, frozen=True)
+class RoutePlannerData:
+    type: str
+    ip_block: IPBlockData
+    failing_addresses: list[FailingAddressData]
+    rotate_index: str | None
+    ip_index: str | None
+    current_address: str | None
+    current_address_index: str | None
+    block_index: str | None
