@@ -47,21 +47,17 @@ class Artist:
 
 class Track:
     __slots__ = (
-        "_album",
-        "_artist",
         "_artwork_url",
         "_author",
         "_encoded",
         "_end",
         "_extras",
         "_identifier",
-        "_is_preview",
         "_isrc",
         "_length",
         "_playlist",
         "_plugin_info",
         "_position",
-        "_preview_url",
         "_seekable",
         "_source_name",
         "_start",
@@ -87,15 +83,9 @@ class Track:
         self._source_name = info["sourceName"]
         self._start = self._position
         self._end: int = self._length
-        self._extras = ExtrasNamespace(data["userData"])
+        self._extras: ExtrasNamespace | Mapping[str, Any] = data["userData"]
         self._playlist = playlist
-
-        plugin: Mapping[Any, Any] = data["pluginInfo"]
-        self._plugin_info = plugin
-        self._album = Album(plugin)
-        self._artist = Artist(plugin)
-        self._preview_url: str | None = plugin.get("previewUrl")
-        self._is_preview: bool | None = plugin.get("isPreview")
+        self._plugin_info: Mapping[Any, Any] = data["pluginInfo"]
 
     def __repr__(self) -> str:
         return f"Track(identifier={self._identifier!r}, source={self._source_name!r}, stream={self._stream})"
@@ -173,6 +163,9 @@ class Track:
 
     @property
     def extras(self) -> ExtrasNamespace:
+        if not isinstance(self._extras, ExtrasNamespace):
+            self._extras = ExtrasNamespace(self._extras)
+
         return self._extras
 
     @extras.setter
@@ -181,19 +174,19 @@ class Track:
 
     @property
     def album(self) -> Album:
-        return self._album
+        return Album(self._plugin_info)
 
     @property
     def artist(self) -> Artist:
-        return self._artist
+        return Artist(self._plugin_info)
 
     @property
     def preview_url(self) -> str | None:
-        return self._preview_url
+        return self._plugin_info.get("previewUrl")
 
     @property
     def is_preview(self) -> bool | None:
-        return self._is_preview
+        return self._plugin_info.get("isPreview")
 
     @property
     def plugin_info(self) -> Mapping[Any, Any]:
@@ -293,4 +286,4 @@ class Playlist(PlaylistInfo):
     def __init__(self, data: PlaylistResultDataT) -> None:
         super().__init__(data)
         self.tracks: list[Track] = [Track(d, playlist=self) for d in data["tracks"]]
-        self.first = self.tracks[self.selected]
+        self.first = self.tracks[max(self.selected, 0)]
