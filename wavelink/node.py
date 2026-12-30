@@ -21,7 +21,7 @@ import re
 import secrets
 from functools import cached_property
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, Unpack
 from urllib.parse import urlparse
 
 import aiohttp
@@ -49,6 +49,7 @@ if TYPE_CHECKING:
 
     from ._lib import Client, Connectable
     from .helpers import InactivityStrategy, NodeStrategy
+    from .types_.node import NodeOptionsT
     from .types_.rest import (
         HTTPMethod,
         InfoRespT,
@@ -687,6 +688,12 @@ class Pool:
     def default_strategy(self) -> NodeStrategy:
         return self._nodes._default_strategy
 
+    def _check_identifier(self, node: Node) -> None:
+        existing = self._nodes.get(node.identifier)
+
+        if existing and existing is not node and (existing._is_connected or existing._is_reconnecting):
+            raise NodeError(f"A Node with the identifier {node.identifier!r} is already in use.")
+
     def add_node(self, node: Node) -> None:
         if self._is_closing:
             raise PoolClosedError(f"Unable to add {node!r}. The Pool is closing or has already been closed.")
@@ -694,11 +701,47 @@ class Pool:
         if not node.is_connected():
             raise NodeDisconnectedError(f"{node!r} is not currently connected. Please connect the Node before adding.")
 
+        self._check_identifier(node)
         self._nodes[node.identifier] = node
 
-    async def create_node(self) -> ...:
+    async def create_node(self, uri: str, *, password: str, client_id: int, **options: Unpack[NodeOptionsT]) -> Node:
+        """|coro|
+
+        Method which creates and connects a :class:`~wavelink.Node`, and adds it to the pool.
+
+        Accepts the same parameters as :class:`~wavelink.Node`. If ``inactivity_strategy`` is not passed, the strategy set on
+        the pool is used.
+
+        .. versionadded:: 4.0.0
+
+        Raises
+        ------
+        PoolClosedError
+            The pool is closing or has already been closed.
+        NodeError
+            A node with the same identifier is already in use in the pool.
+
+        Returns
+        -------
+        Node
+            The connected node.
+        """
         if self._is_closing:
             raise PoolClosedError("Unable to create a Node. The Pool is closing or has already been closed.")
+
+        options.setdefault("inactivity_strategy", self._inactivity)
+        node = Node(uri, password=password, client_id=client_id, **options)
+
+        self._check_identifier(node)
+
+        try:
+            await node.connect()
+            self.add_node(node)
+        except BaseException:
+            await node.close()
+            raise
+
+        return node
 
     def get_node(
         self,
