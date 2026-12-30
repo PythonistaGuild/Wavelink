@@ -148,6 +148,33 @@ class Player(VoiceProtocol):
 
     @classmethod
     def factory(cls, client: Client, channel: Connectable, *args: Any, **kwargs: Any) -> Self:
+        """Classmethod which constructs and returns a :class:`~wavelink.Player`.
+
+        This method can be passed to ``channel.connect(cls=wavelink.Player.factory)`` and is intended to be overridden when you
+        need to customize how your :class:`~wavelink.Player` is constructed.
+
+        .. versionadded:: 4.0.0
+
+        Parameters
+        ----------
+        client: :class:`discord.Client`
+            The :class:`discord.Client` currently running.
+        channel: :class:`discord.Connectable`
+            The voice channel the :class:`~wavelink.Player` is connecting to.
+        *args: Any
+            Additional positional arguments to pass to the constructor.
+        **kwargs: Any
+            Additional keyword arguments to pass to the constructor.
+
+        Raises
+        ------
+        NodeNotFound
+            No :class:`~wavelink.Node` was provided or could be found.
+
+        Returns
+        -------
+        Player
+        """
         # NOTE: Allows customizing the player when passed to Channel.connect(cls=...)
         return cls(client, channel, *args, **kwargs)
 
@@ -277,6 +304,25 @@ class Player(VoiceProtocol):
 
     @property
     def inactivity_strategy(self) -> InactivityStrategy | type[InactivityStrategy] | None:
+        """Property returning the inactivity strategy used by the player. Defaults to the strategy set on the
+        :class:`~wavelink.Node`.
+
+        This property can be set with an instance or class of :class:`~wavelink.InactivityStrategy`, or ``None`` to disable
+        inactivity checks on this player.
+
+        .. note::
+
+            When a class is used, a new instance is created each time an event is checked.
+
+        .. versionadded:: 4.0.0
+
+        Returns
+        -------
+        InactivityStrategy | type[InactivityStrategy]
+            The strategy used by the player.
+        None
+            Inactivity checks are disabled.
+        """
         return self._inactivity
 
     @inactivity_strategy.setter
@@ -334,6 +380,24 @@ class Player(VoiceProtocol):
         self._lavalink_update(data["state"])
 
     async def on_voice_server_update(self, data: VoiceServerUpdatePayload) -> None:
+        """|coro|
+
+        Method called by your library when a voice server update is received from Discord.
+
+        .. warning::
+
+            This method is used internally to connect the player to Lavalink and should not be called manually.
+
+        Parameters
+        ----------
+        data: dict
+            The raw voice server update payload.
+
+        Raises
+        ------
+        HTTPException
+            The request to update the voice state on Lavalink failed.
+        """
         endpoint = data["endpoint"]
         if not endpoint:
             return
@@ -351,6 +415,26 @@ class Player(VoiceProtocol):
         await self._dispatch_voice()
 
     async def on_voice_state_update(self, data: GuildVoiceStatePayload) -> None:
+        """|coro|
+
+        Method called by your library when the voice state of the bot changes.
+
+        If the bot is no longer in a voice channel, the player is destroyed. See: :meth:`.destroy`.
+
+        .. warning::
+
+            This method is used internally to connect the player to Lavalink and should not be called manually.
+
+        Parameters
+        ----------
+        data: dict
+            The raw voice state payload.
+
+        Raises
+        ------
+        HTTPException
+            The request to update the voice state on Lavalink failed.
+        """
         channel_id = str(data["channel_id"]) if data["channel_id"] else None
 
         if not channel_id:
@@ -391,6 +475,33 @@ class Player(VoiceProtocol):
         self_deaf: bool = False,
         self_mute: bool = False,
     ) -> None:
+        """|coro|
+
+        Method called by your library to connect the player to its voice channel.
+
+        .. warning::
+
+            Do not use this method directly on the player. Pass the :class:`~wavelink.Player` to ``cls=`` in
+            :meth:`discord.VoiceChannel.connect` instead.
+
+        Parameters
+        ----------
+        timeout: float
+            The amount of seconds before connecting will timeout. Defaults to ``10.0``.
+        reconnect: bool
+            Provided for compatibility with your library. Currently has no effect. Defaults to ``True``.
+        self_deaf: bool
+            Whether the :class:`~wavelink.Player` should be deafened on connect. Defaults to ``False``.
+        self_mute: bool
+            Whether the :class:`~wavelink.Player` should be muted on connect. Defaults to ``False``.
+
+        Raises
+        ------
+        InvalidPlayerState
+            The player does not have a valid voice channel to connect to.
+        TimeoutError
+            Connecting to the voice channel timed out.
+        """
         if self.channel is MISSING:
             raise InvalidPlayerState(f"No valid channel could be found to connect for {self!r}.")
 
@@ -410,9 +521,38 @@ class Player(VoiceProtocol):
 
     @has_channel
     async def disconnect(self, *, force: bool = False) -> None:  # type: ignore
+        """|coro|
+
+        Method which disconnects the player from the current voice channel and destroys it. See: :meth:`.destroy`.
+
+        Parameters
+        ----------
+        force: bool
+            Provided for compatibility with your library. Currently has no effect. Defaults to ``False``.
+
+        Raises
+        ------
+        InvalidPlayerState
+            The player is not connected to a voice channel.
+        """
         await self.destroy()
 
     async def destroy(self) -> None:
+        """|coro|
+
+        Method which disconnects the player from voice, destroys it on Lavalink and removes it from the
+        :class:`~wavelink.Node`.
+
+        Any playing track will be stopped and the queue will be cleared. Errors received from Discord or Lavalink while
+        destroying the player are ignored.
+
+        .. warning::
+
+            Do not re-use a :class:`~wavelink.Player` that has been destroyed. Connect to the voice channel again to create a
+            new one.
+
+        .. versionadded:: 4.0.0
+        """
         assert self._guild_id
         node = self._node
 
@@ -448,7 +588,43 @@ class Player(VoiceProtocol):
         paused: bool | None = None,
         replace: bool = True,
     ) -> None:
-        """|coro|"""
+        """|coro|
+
+        Method to play the provided :class:`~wavelink.Track`.
+
+        The track will play from its ``start`` until its ``end``. Any ``extras`` set on the track are sent to Lavalink and are
+        available via ``Track.extras`` on the tracks received in events.
+
+        .. versionchanged:: 4.0.0
+
+            This method now accepts a :class:`~wavelink.Search` and no longer returns the track. The ``start`` and ``end``
+            parameters were removed and should be set on the :class:`~wavelink.Track` instead.
+
+        Parameters
+        ----------
+        track: :class:`~wavelink.Track` | :class:`~wavelink.Search`
+            The track to play. If a :class:`~wavelink.Search` is passed, the first track is played; or the selected track if
+            the result is a playlist with one.
+        volume: int | None
+            An optional :class:`int` of a volume between ``0`` and ``1000`` to set when starting the track.
+            Defaults to ``None`` which keeps the currently set volume.
+        paused: bool | None
+            An optional :class:`bool` indicating whether the player should be placed into or out of a paused state
+            upon loading this track. Defaults to ``None`` which keeps the player in the current pause state.
+        replace: bool
+            An optional :class:`bool` indicating whether to directly replace the currently playing track. If set to
+            ``False``, the player will not start playing the requested track if a track is currently playing.
+            Defaults to ``True``.
+
+        Raises
+        ------
+        InvalidTrackError
+            The provided :class:`~wavelink.Search` was empty.
+        HTTPException
+            An error occurred making the play request to Lavalink.
+        LavalinkError
+            An error occurred on Lavalink.
+        """
         assert self._guild
         playable = track.first if isinstance(track, Search) else track
 
@@ -498,7 +674,7 @@ class Player(VoiceProtocol):
         source: :class:`~.wavelink.Source`
             The source to use to execute the search. Defaults to :attr:`~.wavelink`
         volume: int | None
-            An optional :class:`int` of a volume between ``1`` and ``1000`` to set when starting the track.
+            An optional :class:`int` of a volume between ``0`` and ``1000`` to set when starting the track.
             Defaults to ``None`` which keeps the currently set volume.
         paused: bool | None
             An optional :class:`bool` indicating whether the player should be placed into or out of a paused state
@@ -512,7 +688,7 @@ class Player(VoiceProtocol):
         ------
         HTTPException
             An error occurred making the play request to Lavalink.
-        LavalinkException
+        LavalinkError
             An error occurred on Lavalink.
         """
         assert self._guild
@@ -572,7 +748,7 @@ class Player(VoiceProtocol):
             An optional :class:`str`, which is the encoded string o the track received via Lavalink. Defaults to ``None``.
             If this parameter is not passed or ``None``, ``identifier`` must be used.
         volume: int | None
-            An optional :class:`int` of a volume between ``1`` and ``1000`` to set when starting the track.
+            An optional :class:`int` of a volume between ``0`` and ``1000`` to set when starting the track.
             Defaults to ``None`` which keeps the currently set volume.
         paused: bool | None
             An optional :class:`bool` indicating whether the player should be placed into or out of a paused state
@@ -589,7 +765,7 @@ class Player(VoiceProtocol):
         ------
         HTTPException
             An error occurred making the play request to Lavalink.
-        LavalinkException
+        LavalinkError
             An error occurred on Lavalink.
         """
         assert self._guild
@@ -746,7 +922,7 @@ class Player(VoiceProtocol):
         Parameters
         ----------
         volume: int
-            The new volume of the :class:`~wavelink.Player`. Must be between ``1`` and ``1000``.
+            The new volume of the :class:`~wavelink.Player`. Must be between ``0`` and ``1000``.
 
 
         Returns
@@ -759,12 +935,12 @@ class Player(VoiceProtocol):
         HTTPException
             The request to update the volume failed.
         ValueError
-            The ``volume`` parameter must be an :class:`int` between ``1`` and ``1000``.
+            The ``volume`` parameter must be an :class:`int` between ``0`` and ``1000``.
         """
         assert self._guild
 
         if not 0 <= volume <= 1000:
-            raise ValueError(f"'volume' parameter must be an integer between 1 and 1000. Got {volume}.")
+            raise ValueError(f"'volume' parameter must be an integer between 0 and 1000. Got {volume}.")
 
         data: UpdatePlayerReqT = {"volume": volume}
         old = self._volume
@@ -780,7 +956,7 @@ class Player(VoiceProtocol):
 
         Method which self mutes the :class:`~wavelink.Player`.
 
-        .. versionadded: 4.0.0
+        .. versionadded:: 4.0.0
 
         Raises
         ------
