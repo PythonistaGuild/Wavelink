@@ -109,8 +109,8 @@ class ExtrasNamespace(SimpleNamespace):
 class NodeMapping:
     __slots__ = ("_default_strategy", "_nodes")
 
-    def __init__(self) -> None:
-        self._default_strategy = LoadBalancingStrategy()
+    def __init__(self, default_strategy: NodeStrategy | type[NodeStrategy] = LoadBalancingStrategy) -> None:
+        self._default_strategy: NodeStrategy = default_strategy() if inspect.isclass(default_strategy) else default_strategy
         self._nodes: dict[str, Node] = {}
 
     def __setitem__(self, key: str, node: Node) -> None:
@@ -191,7 +191,7 @@ class VoiceUpdateCondition:
         self.sessionId: str = MISSING
 
     def __setattr__(self, name: str, value: Any) -> None:
-        if not hasattr(self, name):
+        if name.startswith("_") or not hasattr(self, name):
             return super().__setattr__(name, value)
 
         super().__setattr__(name, value)
@@ -203,6 +203,8 @@ class VoiceUpdateCondition:
 
     @asynccontextmanager
     async def timeout(self, delay: float, /) -> AsyncGenerator[asyncio.Timeout]:
+        self._event.clear()
+
         async with asyncio.timeout(delay) as to:
             yield to
             await self._event.wait()

@@ -31,6 +31,7 @@ __all__ = (
     "NodeError",
     "NodeNotFound",
     "PlayerError",
+    "PoolClosedError",
     "TrackException",
     "WavelinkException",
 )
@@ -72,6 +73,9 @@ class InvalidPlayerState(PlayerError): ...
 
 
 class InvalidTrackError(PlayerError): ...
+
+
+class PoolClosedError(WavelinkException): ...
 
 
 class TrackException(WavelinkException):

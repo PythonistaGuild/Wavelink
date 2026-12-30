@@ -35,6 +35,7 @@ from .data import *
 from .enums import EventType, Source
 from .events import *
 from .exceptions import *
+from .helpers import LoadBalancingStrategy
 from .player import Player
 from .tracks import Search
 from .utils import JSON_DUMPS, JSON_LOADS, MISSING, NodeMapping
@@ -227,7 +228,7 @@ class Node:
 
     async def connect(self, headers: Mapping[str, str] | None = None, *, soft: bool = False) -> ...:
         if self._is_connected:
-            raise  # TODO: Exception...
+            raise NodeError(f"{self!r} is already connected.")
 
         if not soft:
             await self._setup()
@@ -512,7 +513,7 @@ class Node:
         data: LoadResultDataT
 
         try:
-            data = await self._load_tracks(identifier)
+            data = await asyncio.shield(self._load_tracks(identifier))
         except _EmptyResult:
             data = {"loadType": "empty", "data": {}}
 
@@ -646,10 +647,9 @@ class Node:
 
 
 # TODO: Correct arg typings...
-# TODO: Default strategy
 class Pool:
     def __init__(self, *args: Any, **kwargs: Any) -> None:
-        self._nodes: NodeMapping = NodeMapping()
+        self._nodes: NodeMapping = NodeMapping(kwargs.pop("default_strategy", LoadBalancingStrategy))
         self._is_closing: bool = False
         self._inactivity: InactivityStrategy | type[InactivityStrategy] | None = kwargs.pop("inactivity_strategy", None)
 
@@ -663,10 +663,13 @@ class Pool:
     def inactivity_strategy(self) -> InactivityStrategy | type[InactivityStrategy] | None:
         return self._inactivity
 
+    @property
+    def default_strategy(self) -> NodeStrategy:
+        return self._nodes._default_strategy
+
     def add_node(self, node: Node) -> None:
-        # TODO: Exception...
         if self._is_closing:
-            raise
+            raise PoolClosedError(f"Unable to add {node!r}. The Pool is closing or has already been closed.")
 
         if not node.is_connected():
             raise NodeDisconnectedError(f"{node!r} is not currently connected. Please connect the Node before adding.")
@@ -674,9 +677,8 @@ class Pool:
         self._nodes[node.identifier] = node
 
     async def create_node(self) -> ...:
-        # TODO: Exception...
         if self._is_closing:
-            raise
+            raise PoolClosedError("Unable to create a Node. The Pool is closing or has already been closed.")
 
     def get_node(
         self,
@@ -707,7 +709,6 @@ class Pool:
         source: Source | str = Source.youtube_music,
         node: Node | None = None,
     ) -> Search:
-        # TODO: Exception...
         node = node or self.get_node()
         if not node:
             raise NodeNotFound("No Node was provided or could be found to search with.")
