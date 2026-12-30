@@ -26,8 +26,9 @@ from typing import TYPE_CHECKING, Any, Concatenate, ParamSpec, Self, TypeVar
 import wavelink
 
 from ._lib import VoiceProtocol
-from .enums import Source
+from .enums import AutoPlay, Source, TrackEndReason
 from .exceptions import InvalidPlayerState, InvalidTrackError, NodeNotFound
+from .helpers import DefaultRecommendationStrategy
 from .queue import Queue
 from .tracks import Search, Track
 from .utils import MISSING, ExtrasNamespace, VoiceUpdateCondition
@@ -38,7 +39,7 @@ if TYPE_CHECKING:
 
     from ._lib import Client, Connectable, Guild, GuildVoiceStatePayload, VoiceChannel, VoiceServerUpdatePayload
     from .enums import EventType
-    from .helpers import InactivityStrategy
+    from .helpers import InactivityStrategy, RecommendationStrategy
     from .node import Node
     from .types_.rest import PlayerRespT, UpdatePlayerReqT
     from .types_.websocket import PlayerStateT, TrackT, WebSocketClosedEventT
@@ -101,6 +102,13 @@ class Player(VoiceProtocol):
     node: :class:`~.Node` | ``None``
         An optional :class:`~.Node` to pass to use for this :class:`~.Player`. Defaults to ``None``. See above for more
         details.
+
+    Attributes
+    ----------
+    queue: :class:`~wavelink.Queue`
+        The queue associated with this player.
+    auto_queue: :class:`~wavelink.Queue`
+        The auto_queue associated with this player. This queue holds tracks that are recommended by the AutoPlay feature.
     """
 
     channel: VoiceChannel
@@ -121,6 +129,11 @@ class Player(VoiceProtocol):
             node._client = client
 
         self._inactivity: InactivityStrategy | type[InactivityStrategy] | None = node._inactivity
+        self._recommendations: RecommendationStrategy | type[RecommendationStrategy] = DefaultRecommendationStrategy
+        self._autoplay: AutoPlay = AutoPlay.disabled
+        self._recent: list[Track] = []
+        self._refill_task: asyncio.Task[None] | None = None
+        self._error_count: int = 0
 
         self._node: Node = node
 
@@ -141,6 +154,7 @@ class Player(VoiceProtocol):
         self._last_update: int | None = 0
 
         self.queue: Queue = Queue()
+        self.auto_queue: Queue = Queue()
 
     def __repr__(self) -> str:
         return f"Player(guild={self._guild}, channel={self.channel})"
@@ -328,6 +342,58 @@ class Player(VoiceProtocol):
     def inactivity_strategy(self, value: InactivityStrategy | type[InactivityStrategy] | None) -> None:
         self._inactivity = value
 
+    @property
+    def autoplay(self) -> AutoPlay:
+        """Property returning the :class:`~wavelink.AutoPlay` mode the player is currently in. Defaults to
+        ``AutoPlay.disabled``.
+
+        This property can be set with any :class:`~wavelink.AutoPlay` enum value.
+
+        .. note::
+
+            Recommended tracks are not found or played while there are no members in the voice channel.
+
+        .. versionchanged:: 4.0.0
+
+            This property now accepts and returns a :class:`~wavelink.AutoPlay` enum value.
+
+        Returns
+        -------
+        AutoPlay
+        """
+        return self._autoplay
+
+    @autoplay.setter
+    def autoplay(self, value: AutoPlay) -> None:
+        if not isinstance(value, AutoPlay):
+            raise ValueError("Please provide a valid 'wavelink.AutoPlay' to set.")
+
+        self._autoplay = value
+
+    @property
+    def recommendation_strategy(self) -> RecommendationStrategy | type[RecommendationStrategy]:
+        """Property returning the recommendation strategy used by the player to fill :attr:`.auto_queue`. Defaults to
+        :class:`~wavelink.DefaultRecommendationStrategy`.
+
+        This property can be set with an instance or class of :class:`~wavelink.RecommendationStrategy`.
+
+        .. note::
+
+            When a class is used, a new instance is created each time recommended tracks are needed.
+
+        .. versionadded:: 4.0.0
+
+        Returns
+        -------
+        RecommendationStrategy
+            The strategy instance or class used by the player.
+        """
+        return self._recommendations
+
+    @recommendation_strategy.setter
+    def recommendation_strategy(self, value: RecommendationStrategy | type[RecommendationStrategy]) -> None:
+        self._recommendations = value
+
     async def _event_dispatched(self, event: EventType) -> None:
         if self._inactivity is None:
             return
@@ -337,6 +403,102 @@ class Player(VoiceProtocol):
             return
 
         await inst.action(self, event)
+
+    def _can_recommend(self) -> bool:
+        if self._autoplay is not AutoPlay.with_recommendations or not self.channel:
+            return False
+
+        return any(not m.bot for m in self.channel.members)
+
+    def _next_track(self) -> Track | None:
+        if self.queue:
+            return self.queue.get()
+
+        if self.auto_queue and self._can_recommend():
+            return self.auto_queue.get()
+
+    def _refill(self) -> asyncio.Task[None]:
+        if self._refill_task is None or self._refill_task.done():
+            self._refill_task = asyncio.create_task(self._do_recommendation(), name="Wavelink:AutoPlay-Refill")
+
+        return self._refill_task
+
+    async def _do_recommendation(self) -> None:
+        try:
+            inst = self._recommendations() if inspect.isclass(self._recommendations) else self._recommendations
+            tracks = await inst.recommend(self, self._recent.copy())
+            seen = {*self._recent, *self.queue, *self.auto_queue}
+
+            for track in tracks:
+                if len(self.auto_queue) >= 20:
+                    break
+
+                if track not in seen:
+                    seen.add(track)
+                    self.auto_queue.put(track)
+        except Exception:
+            LOGGER.exception("Ignoring exception while finding recommended tracks for %r.", self)
+
+    def _autoplay_dispatched(self, event: str, payload: Any) -> None:
+        if event not in ("track_start", "track_end"):
+            return
+
+        if self._autoplay is AutoPlay.with_recommendations and payload.track not in self._recent:
+            self._recent.insert(0, payload.track)
+            del self._recent[40:]
+
+        if event == "track_start":
+            if len(self.auto_queue) < 5 and self._can_recommend():
+                self._refill()
+
+            return
+
+        self._error_count = self._error_count + 1 if payload.reason is TrackEndReason.load_failed else 0
+        if not payload.reason.may_start_next():
+            return
+
+        if self._error_count >= 3:
+            LOGGER.warning(
+                "AutoPlay was unable to continue on %r as you have received too many consecutive errors. "
+                "Please check the error log on Lavalink.",
+                self,
+            )
+            return
+
+        task = asyncio.create_task(self._autoplay_next(), name="Wavelink:AutoPlay-Next")
+        self._node._tasks.add(task)
+        task.add_done_callback(self._node._tasks.discard)
+
+    async def _autoplay_next(self) -> None:
+        assert self._guild_id
+
+        if not self.queue and not self.auto_queue and self._can_recommend():
+            await self._refill()
+
+        if self._autoplay is AutoPlay.disabled or not self.channel or self._node.get_player(self._guild_id) is not self:
+            return
+
+        queue = self.queue or self.auto_queue
+        track = self._next_track()
+
+        if not track:
+            return
+
+        data: UpdatePlayerReqT = {
+            "endTime": track.end,
+            "position": track.start,
+            "track": {"encoded": track.encoded, "userData": vars(track.extras)},
+        }
+
+        try:
+            result = await self._node.update_player(self._guild_id, data=data, no_replace=True)
+            playing = result["track"]
+        except Exception as e:
+            LOGGER.warning("AutoPlay was unable to start %r on %r: %s. Returning the track to the queue.", track, self, e)
+            playing = None
+
+        if not playing or playing["info"]["identifier"] != track.identifier:
+            queue.prepend(track)
 
     def _get_node(self) -> Node | None:
         if isinstance(self.client, wavelink.MusicBot):
@@ -570,10 +732,13 @@ class Player(VoiceProtocol):
         node._players.pop(self._guild_id, None)
         if self._voice_task:
             self._voice_task.cancel()
+        if self._refill_task:
+            self._refill_task.cancel()
 
         self._is_playing = False
         self._condition.reset()
         self.queue.reset()
+        self.auto_queue.reset()
 
         super().cleanup()
         LOGGER.debug("Successfully disconnected and destroyed player %r.", self)
@@ -906,7 +1071,8 @@ class Player(VoiceProtocol):
         """|coro|
 
         Method which skips the currently playing :class:`~wavelink.Track`. If no track is in the queue, the
-        :class:`~wavelink.Player` is effectively stopped.
+        :class:`~wavelink.Player` is effectively stopped; unless :attr:`.autoplay` is set to
+        ``AutoPlay.with_recommendations``, in which case the next track in :attr:`.auto_queue` is played when available.
 
         .. note::
 
@@ -925,8 +1091,8 @@ class Player(VoiceProtocol):
 
         data: UpdatePlayerReqT = {"track": {"encoded": None}}
 
-        if self.queue:
-            track = self.queue.get()
+        track = self._next_track()
+        if track:
             data = {
                 "endTime": track.end,
                 "position": track.start,

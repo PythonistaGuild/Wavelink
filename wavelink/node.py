@@ -32,7 +32,7 @@ import wavelink
 from ._lib import commands
 from .backoff import Backoff
 from .data import *
-from .enums import EventType, Source
+from .enums import AutoPlay, EventType, Source
 from .events import *
 from .exceptions import *
 from .helpers import LoadBalancingStrategy
@@ -665,7 +665,13 @@ class Node:
 
     def _player_dispatch(self, event: str, payload: Any) -> None:
         player = getattr(payload, "player", None)
-        if not player or player._inactivity is None:
+        if not player:
+            return
+
+        if player._autoplay is not AutoPlay.disabled:
+            player._autoplay_dispatched(event, payload)
+
+        if player._inactivity is None:
             return
 
         task = asyncio.create_task(player._event_dispatched(EventType(event)), name=f"Wavelink:PlayerEvent-{event}")

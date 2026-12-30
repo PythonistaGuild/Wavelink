@@ -215,6 +215,16 @@ Payloads
 Strategy Helpers
 ----------------
 
+.. attributetable:: RecommendationStrategy
+
+.. autoclass:: RecommendationStrategy
+    :members:
+
+.. attributetable:: DefaultRecommendationStrategy
+
+.. autoclass:: DefaultRecommendationStrategy
+    :members:
+
 Enums
 -----
 
