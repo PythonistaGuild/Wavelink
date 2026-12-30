@@ -19,6 +19,7 @@ import asyncio
 import datetime
 import inspect
 import logging
+import time
 from functools import wraps
 from typing import TYPE_CHECKING, Any, Concatenate, ParamSpec, Self, TypeVar
 
@@ -41,7 +42,7 @@ if TYPE_CHECKING:
     from .helpers import InactivityStrategy
     from .node import Node
     from .types_.rest import PlayerRespT, UpdatePlayerReqT
-    from .types_.websocket import PlayerStateT, WebSocketClosedEventT
+    from .types_.websocket import PlayerStateT, TrackT, WebSocketClosedEventT
 
 
 P = ParamSpec("P")
@@ -136,6 +137,8 @@ class Player(VoiceProtocol):
         self._lava_connected: bool = False
         self._ping: int = -1
         self._position: int = 0
+        self._position_at: float = 0
+        self._length: int = 0
         self._last_update: int | None = 0
 
         self.queue: Queue = Queue()
@@ -194,11 +197,20 @@ class Player(VoiceProtocol):
     def position(self) -> int:
         """Property returning the current playing track position in ``ms``.
 
+        Estimated from the last update Lavalink sends. Returns ``0`` when no track is playing.
+
         Returns
         -------
         int
         """
-        return self._position
+        if not self._is_playing:
+            return 0
+
+        if self._is_paused or not self._lava_connected:
+            return self._position
+
+        elapsed = int((time.monotonic() - self._position_at) * 1000)
+        return min(self._position + elapsed, self._length)
 
     @property
     def last_update(self) -> datetime.datetime | None:
@@ -213,7 +225,7 @@ class Player(VoiceProtocol):
         None
             The player has not been updated.
         """
-        return datetime.datetime.fromtimestamp(self._last_update) if self._last_update else None
+        return datetime.datetime.fromtimestamp(self._last_update / 1000) if self._last_update else None
 
     @property
     def is_playing(self) -> bool:
@@ -303,12 +315,23 @@ class Player(VoiceProtocol):
         self._lava_connected = data["connected"]
         self._ping = data["ping"]
         self._position = data["position"]
+        self._position_at = time.monotonic()
         self._last_update = data["time"]
 
+    def _track_start(self, data: TrackT) -> None:
+        self._is_playing = True
+        self._length = data["info"]["length"]
+        self._position = data["info"]["position"]
+        self._position_at = time.monotonic()
+
     def _player_update(self, data: PlayerRespT) -> None:
-        self._is_playing = data["track"] is not None
+        track = data["track"]
+
+        self._is_playing = track is not None
+        self._length = track["info"]["length"] if track else 0
         self._is_paused = data["paused"]
         self._volume = data["volume"]
+        self._lavalink_update(data["state"])
 
     async def on_voice_server_update(self, data: VoiceServerUpdatePayload) -> None:
         endpoint = data["endpoint"]
@@ -771,6 +794,25 @@ class Player(VoiceProtocol):
         await self._guild.change_voice_state(channel=self.channel, self_mute=True, self_deaf=self._is_deaf)
 
     @has_channel
+    async def unmute(self) -> None:
+        """|coro|
+
+        Method which removes the self mute from the :class:`~wavelink.Player`.
+
+        .. versionadded:: 4.0.0
+
+        Raises
+        ------
+        discord.HTTPException
+            The request to remove the self mute failed.
+        """
+        assert self._guild and self.channel
+        if not self._is_mute:
+            return
+
+        await self._guild.change_voice_state(channel=self.channel, self_mute=False, self_deaf=self._is_deaf)
+
+    @has_channel
     async def deafen(self) -> None:
         """|coro|
 
@@ -788,6 +830,25 @@ class Player(VoiceProtocol):
             return
 
         await self._guild.change_voice_state(channel=self.channel, self_deaf=True, self_mute=self._is_mute)
+
+    @has_channel
+    async def undeafen(self) -> None:
+        """|coro|
+
+        Method which removes the self deafen from the :class:`~wavelink.Player`.
+
+        .. versionadded:: 4.0.0
+
+        Raises
+        ------
+        discord.HTTPException
+            The request to remove the self deafen failed.
+        """
+        assert self._guild and self.channel
+        if not self._is_deaf:
+            return
+
+        await self._guild.change_voice_state(channel=self.channel, self_deaf=False, self_mute=self._is_mute)
 
     @has_channel
     async def move(
@@ -833,8 +894,8 @@ class Player(VoiceProtocol):
         async with self._condition.timeout(timeout):
             await self._guild.change_voice_state(
                 channel=channel,
-                self_mute=self_mute or self._is_mute,
-                self_deaf=self_deaf or self._is_deaf,
+                self_mute=self._is_mute if self_mute is None else self_mute,
+                self_deaf=self._is_deaf if self_deaf is None else self_deaf,
             )
 
         self._node._players[self._guild.id] = self

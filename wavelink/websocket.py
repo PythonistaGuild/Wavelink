@@ -257,7 +257,7 @@ class Websocket:
         match data["type"]:
             case "TrackStartEvent":
                 if player:
-                    player._is_playing = True
+                    player._track_start(data["track"])
 
                 self._node._dispatch("track_start", data)
             case "TrackEndEvent":

@@ -83,7 +83,7 @@ class Route:
         data: Mapping[Any, Any] | None = None,
     ) -> None:
         self._uri = uri.lower().removesuffix("/")
-        self._path = path.lower().removesuffix("/").removeprefix("/")
+        self._path = path.removesuffix("/").removeprefix("/")
         self._method: HTTPMethod = method or "GET"
         self._extra_headers = extra_headers or {}
         self._params = params or {}
@@ -91,7 +91,7 @@ class Route:
         self._url = f"{self._uri}/{self._path.removeprefix('/')}"
 
     def request(self, client: aiohttp.ClientSession, *, headers: MutableMapping[str, str]) -> _RequestContextManager:
-        headers.update(self._extra_headers)
+        headers = {**headers, **self._extra_headers}
 
         data = aiohttp.BytesPayload(JSON_DUMPS(self._data), content_type="application/json") if self._data else None
         req = client.request(self._method, url=self._url, headers=headers, params=self._params, data=data)
@@ -135,6 +135,7 @@ class Node:
         resume: bool = True,
         resume_timeout: int = 60,
         heartbeat: float = 15,
+        request_timeout: float | None = 30,
         inactivity_strategy: InactivityStrategy | type[InactivityStrategy] | None = None,
     ) -> None:
         self._players: MutableMapping[int, Player] = {}
@@ -159,6 +160,7 @@ class Node:
         self._should_resume = resume
         self._resume_timeout = min(max(1, resume_timeout), self.MAX_RESUME)
         self._heartbeat = max(5, heartbeat)
+        self._request_timeout = request_timeout
         self._is_closing: bool = False
         self._is_reconnecting: bool = False
         self._reconnect_task: asyncio.Task[Any] | None = None
@@ -210,7 +212,8 @@ class Node:
 
     async def _setup(self) -> None:
         if not self._http or self._http.closed:
-            self._http = aiohttp.ClientSession()
+            timeout = aiohttp.ClientTimeout(total=self._request_timeout)
+            self._http = aiohttp.ClientSession(timeout=timeout)
             self._owns_http = True
 
         version = await self.fetch_version()
@@ -311,6 +314,13 @@ class Node:
         if self._reconnect_task:
             self._reconnect_task.cancel()
             self._is_reconnecting = False
+
+        if self._should_resume and self._is_connected:
+            try:
+                async with asyncio.timeout(3):
+                    await self.update_session(data={"resuming": False, "timeout": self._resume_timeout})
+            except Exception as e:
+                LOGGER.debug("Unable to disable resuming on %s: %s", self, e)
 
         if self._http and self._owns_http:
             try:
@@ -495,7 +505,7 @@ class Node:
         data: LoadResultDataT = await self.request_json(route=route)
         return data
 
-    @task_cache.taskcache(ttl=60 * 60, evict_on_exception=True)
+    @task_cache.lrutaskcache(ttl=60 * 60, maxsize=256, evict_on_exception=True)
     async def _load_tracks(self, identifier: str, /) -> LoadResultDataT:
         data: LoadResultDataT = await self.raw_load_tracks(identifier)
 
