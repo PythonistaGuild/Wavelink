@@ -45,6 +45,12 @@ class TrackEndReason(enum.StrEnum):
     cleanup     = "cleanup"      # The track was cleaned up. Can start next: False
 
     def may_start_next(self) -> bool:
+        """Method which returns whether the next track can be started after receiving this reason.
+
+        Returns
+        -------
+        bool
+        """
         return self in ("finished", "loadFailed")
 
 
@@ -95,7 +101,22 @@ class Source(enum.StrEnum):
 
 
 class AutoPlay(enum.Enum):
-    """..."""
+    """:class:`enum.Enum` representing the various AutoPlay modes.
+
+    .. versionchanged:: 4.0.0
+
+        This enum was renamed from ``AutoPlayMode``. The ``partial`` mode is now ``enabled``, and the previous ``enabled``
+        mode is now ``with_recommendations``.
+
+    Attributes
+    ----------
+    disabled: int
+        AutoPlay will not do anything automatically.
+    enabled: int
+        AutoPlay will work fully autonomously but **will not** play recommended tracks.
+    with_recommendations: int
+        AutoPlay will work fully autonomously and play recommended tracks.
+    """
     disabled = enum.auto()
     enabled = enum.auto()
     with_recommendations = enum.auto()
@@ -107,13 +128,21 @@ class EventType(enum.StrEnum):
     Attributes
     ----------
     TrackStart: Literal["track_start"]
+        A track started playing.
     TrackEnd: Literal["track_end"]
+        A track finished playing. See: :class:`~wavelink.TrackEndReason` for the possible reasons.
     TrackException: Literal["track_exception"]
+        An exception occurred while playing a track.
     TrackStuck: Literal["track_stuck"]
+        A track got stuck while playing.
     WebsocketClosed: Literal["websocket_closed"]
+        The websocket to the voice server was closed.
     PlayerUpdate: Literal["player_update"]
+        An update for a player was received from Lavalink.
     NodeStats: Literal["node_stats"]
+        The stats of a node were received from Lavalink.
     NodeReady: Literal["node_ready"]
+        A node has connected or reconnected.
     """
     TrackStart      = "track_start"
     TrackEnd        = "track_end"
@@ -126,8 +155,20 @@ class EventType(enum.StrEnum):
 
     @classmethod
     def all(cls) -> tuple[EventType, ...]:
+        """Classmethod which returns every event type.
+
+        Returns
+        -------
+        tuple[EventType, ...]
+        """
         return tuple(cls)
 
     @classmethod
     def all_track(cls) -> tuple[EventType, ...]:
+        """Classmethod which returns every event type related to tracks.
+
+        Returns
+        -------
+        tuple[EventType, ...]
+        """
         return tuple(m for m in cls if m.startswith("track_"))

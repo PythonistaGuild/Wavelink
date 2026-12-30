@@ -480,7 +480,7 @@ class Node:
             try:
                 data = await resp.read()
             except Exception as e:
-                raise WavelinkException("%r error processing data in request %r: %s", self, route, e)
+                raise WavelinkException(f"{self!r} error processing data in request {route.url!r}: {e}")
 
             if status >= 300:
                 if data:

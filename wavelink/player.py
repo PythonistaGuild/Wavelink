@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any, Concatenate, ParamSpec, Self, TypeVar
 import wavelink
 
 from ._lib import VoiceProtocol
+from .enums import Source
 from .exceptions import InvalidPlayerState, InvalidTrackError, NodeNotFound
 from .queue import Queue
 from .tracks import Search, Track
@@ -34,8 +35,6 @@ from .utils import MISSING, ExtrasNamespace, VoiceUpdateCondition
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping
-
-    from wavelink.enums import Source
 
     from ._lib import Client, Connectable, Guild, GuildVoiceStatePayload, VoiceChannel, VoiceServerUpdatePayload
     from .enums import EventType
@@ -543,8 +542,8 @@ class Player(VoiceProtocol):
         Method which disconnects the player from voice, destroys it on Lavalink and removes it from the
         :class:`~wavelink.Node`.
 
-        Any playing track will be stopped and the queue will be cleared. Errors received from Discord or Lavalink while
-        destroying the player are ignored.
+        Any playing track will be stopped and the queue will be reset. See: :meth:`.Queue.reset`. Errors received from
+        Discord or Lavalink while destroying the player are ignored.
 
         .. warning::
 
@@ -574,10 +573,43 @@ class Player(VoiceProtocol):
 
         self._is_playing = False
         self._condition.reset()
-        self.queue.clear()
+        self.queue.reset()
 
         super().cleanup()
         LOGGER.debug("Successfully disconnected and destroyed player %r.", self)
+
+    async def search(self, search: str, /, *, source: Source | str = Source.youtube_music) -> Search:
+        """|coro|
+
+        Method to search for tracks with the provided search term, using the :class:`~wavelink.Node` this player is on.
+
+        This method does not play or queue any tracks. See: :meth:`.play` or :meth:`.search_play` to play a track.
+
+        .. versionadded:: 4.0.0
+
+        Parameters
+        ----------
+        search: str
+            The search term or URL to search for tracks with.
+        source: :class:`~wavelink.Source` | str
+            The source to use to execute the search. This has no effect when a URL is provided.
+            Defaults to ``Source.youtube_music``.
+
+        Returns
+        -------
+        Search
+            The result of the search. This will be empty if no tracks were found.
+
+        Raises
+        ------
+        TrackException
+            Lavalink was unable to load tracks for the search.
+        HTTPException
+            An error occurred making the request to Lavalink.
+        LavalinkError
+            An error occurred on Lavalink.
+        """
+        return await self._node.search(search, source=source)
 
     @has_channel
     async def play(
@@ -651,7 +683,7 @@ class Player(VoiceProtocol):
         self,
         search: str,
         *,
-        source: Source,
+        source: Source | str = Source.youtube_music,
         volume: int | None = None,
         paused: bool | None = None,
         replace: bool = True,
@@ -660,10 +692,10 @@ class Player(VoiceProtocol):
 
         Method to search for and play a track with the provided search term.
 
-        Unlike :meth:`.play` you do not pass a :class:`~.wavelink.Track`; rather a search term to lookup and directly play a
+        Unlike :meth:`.play` you do not pass a :class:`~wavelink.Track`; rather a search term to lookup and directly play a
         track from.
 
-        This method is useful when receving a :class:`~.wavelink.Track` before making a play request is not required.
+        This method is useful when receiving a :class:`~wavelink.Track` before making a play request is not required.
 
         .. versionadded:: 4.0.0
 
@@ -671,8 +703,9 @@ class Player(VoiceProtocol):
         ----------
         search: str
             The search to use to search for and play a track, provided a track is found.
-        source: :class:`~.wavelink.Source`
-            The source to use to execute the search. Defaults to :attr:`~.wavelink`
+        source: :class:`~wavelink.Source` | str
+            The source to use to execute the search. This has no effect when a URL is provided.
+            Defaults to ``Source.youtube_music``.
         volume: int | None
             An optional :class:`int` of a volume between ``0`` and ``1000`` to set when starting the track.
             Defaults to ``None`` which keeps the currently set volume.
@@ -684,10 +717,19 @@ class Player(VoiceProtocol):
             ``False``, the player will not start playing the requested track if a track is currently playing.
             Defaults to ``True``.
 
+        Returns
+        -------
+        Track
+            The track found and requested to play.
+
         Raises
         ------
+        InvalidTrackError
+            No tracks were found for the search.
+        TrackException
+            Lavalink was unable to load tracks for the search.
         HTTPException
-            An error occurred making the play request to Lavalink.
+            An error occurred making the search or play request to Lavalink.
         LavalinkError
             An error occurred on Lavalink.
         """
@@ -863,12 +905,12 @@ class Player(VoiceProtocol):
     async def skip(self) -> None:
         """|coro|
 
-        Method which skips the currently playing :class:`~.wavelink.Track`. If no track is in the queue, the
+        Method which skips the currently playing :class:`~wavelink.Track`. If no track is in the queue, the
         :class:`~wavelink.Player` is effectively stopped.
 
         .. note::
 
-            A new :class:`~.wavelink.Track` should not be started automatically after skip is called.
+            A new :class:`~wavelink.Track` should not be started automatically after skip is called.
 
         .. versionchanged:: 4.0.0
 
@@ -897,11 +939,11 @@ class Player(VoiceProtocol):
     async def stop(self) -> None:
         """|coro|
 
-        Method to stop the currently playing :class:`~.wavelink.Track`.
+        Method to stop the currently playing :class:`~wavelink.Track`.
 
         .. note::
 
-            A new :class:`~.wavelink.Track` should not be started automatically after stop is called.
+            A new :class:`~wavelink.Track` should not be started automatically after stop is called.
 
         Raises
         ------
@@ -1037,7 +1079,7 @@ class Player(VoiceProtocol):
     ) -> None:
         """|coro|
 
-        Method which attempts to move a currently connected :class:`~.wavelink.Player` to the provided channel.
+        Method which attempts to move a currently connected :class:`~wavelink.Player` to the provided channel.
 
         .. note::
 
